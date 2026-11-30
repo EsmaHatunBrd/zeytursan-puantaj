@@ -1,0 +1,19 @@
+# YALNIZCA İZİN VERİLENLER: her şey yok sayılır, sadece aşağıda açıkça izin verilenler depoya girer.
+# Kök klasördeki .xls/.xlsx dosyaları ve tarihli deneme klasörleri GERÇEK PERSONEL VERİSİDİR, asla eklenmez.
+/*
+
+!/.gitignore
+!/CLAUDE.md
+!/Puantaj.pyw
+!/puantaj/
+!/araclar/
+!/testler/
+!/test_verisi/
+
+# İzin verilen klasörlerin içinde de geçici ve üretilmiş dosyalar girmez
+__pycache__/
+*.pyc
+~$*
+*.tmp.xlsx
+eski/
+GÜNLÜK PUANTAJ RAPORU/

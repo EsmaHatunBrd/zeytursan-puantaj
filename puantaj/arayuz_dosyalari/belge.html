@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Zeytursan Puantaj Rapor Belgesi</title>
+<style>
+  @page { size: A4; margin: 11mm 11mm 13mm; }
+  :root { --murekkep: #1A331C; --zeytin: #3F7A1F; --yaprak: #7FB23A; --soluk: #5B6B5B; --cizgi: #DDE5D3; --zemin: #F4F6F0;
+          --kirmizi: #C0392B; --mor: #8E44AD; --mavi: #2E86C1; --baslik: #B9402B; }
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; color: var(--murekkep); font-size: 10.5px; background: #fff; }
+  /* İçerik akarak dolar (zorla sayfa sonu yok, boş sayfa kalmaz). Kutular bölünmez; uzun listeler bölünebilir,
+     sayfa sonunda tablo başlığı yeni sayfada tekrar eder. */
+  .kutu.uzun { break-inside: auto; }
+  thead { display: table-header-group; }
+  tr { break-inside: avoid; }
+  h2 { break-after: avoid; }
+  .pbi { display: flex; justify-content: center; }
+  .bant { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-radius: 10px; color: #fff;
+          background: linear-gradient(120deg, #13261A, #1A331C 55%, #2F5E16); }
+  .bant img { height: 26px; }
+  .bant h1 { margin: 0; font-size: 18px; text-align: right; }
+  .bant .alt { color: #B9CDA8; font-size: 11px; text-align: right; margin-top: 2px; }
+  .kpiler { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 10px 0; }
+  .kpi { border: 1px solid var(--cizgi); border-left: 4px solid var(--zeytin); border-radius: 8px; padding: 8px 10px; }
+  .kpi.koyu { background: var(--murekkep); color: #fff; border-color: var(--murekkep); border-left-color: #84BE40; }
+  .kpi.kirmizi { border-left-color: var(--kirmizi); } .kpi.kirmizi b { color: var(--kirmizi); }
+  .kpi.mor { border-left-color: var(--mor); } .kpi.mor b { color: var(--mor); }
+  .kpi span { display: block; font-size: 8.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--soluk); }
+  .kpi.koyu span, .kpi.koyu small { color: #B9CDA8; }
+  .kpi b { display: block; font-size: 24px; line-height: 1.15; margin: 3px 0 1px; }
+  .kpi small { font-size: 9px; color: var(--soluk); }
+  .izgara { display: grid; gap: 10px; margin-bottom: 10px; }
+  .iki-bir { grid-template-columns: 2fr 1fr; } .bir-bir { grid-template-columns: 1fr 1fr; }
+  .kutu { border: 1px solid var(--cizgi); border-radius: 10px; padding: 9px 11px; break-inside: avoid; }
+  h2 { margin: 0 0 2px; font-size: 12.5px; color: var(--baslik); }
+  .aciklama { font-size: 9px; color: var(--soluk); margin-bottom: 4px; }
+  table { width: 100%; border-collapse: collapse; font-size: 9.5px; }
+  th { text-align: left; font-size: 8.5px; text-transform: uppercase; letter-spacing: .04em; color: #fff; background: var(--murekkep); padding: 4px 6px; }
+  td { padding: 2.6px 6px; border-bottom: 1px solid var(--cizgi); }
+  td.kisa { white-space: nowrap; }
+  tr:nth-child(even) td { background: #F7F9F4; }
+  td.s, th.s { text-align: right; font-variant-numeric: tabular-nums; }
+  .eksi { color: var(--kirmizi); font-weight: 700; }
+  .bos { color: var(--soluk); font-style: italic; padding: 6px 0; }
+  .seviye3 { color: var(--kirmizi); font-weight: 700; } .seviye2 { color: #B7790B; font-weight: 700; } .seviye1 { color: var(--mavi); font-weight: 700; }
+  .dip { margin-top: 8px; font-size: 8.5px; color: var(--soluk); display: flex; justify-content: space-between; }
+  .lejant { font-size: 9px; color: var(--soluk); } .lejant i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin: 0 3px 0 8px; }
+  #hata { color: var(--kirmizi); font-size: 14px; padding: 40px; }
+</style>
+</head>
+<body>
+<div id="belge"></div>
+<script src="echarts.min.js"></script>
+<script src="pbi_grafik.js"></script>
+<script src="belge.js"></script>
+</body>
+</html>
