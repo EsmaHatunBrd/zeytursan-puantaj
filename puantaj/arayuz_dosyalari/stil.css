@@ -483,3 +483,13 @@ ul.belirsiz { margin: 8px 0 0; padding-left: 18px; } ul.belirsiz li { margin: 4p
 .yedek-ozet { margin: 0 0 6px; font-size: 14px; }
 .yedek-ic .aciklama { margin: 0 0 14px; color: var(--soluk, #5B6B5B); font-size: 13px; }
 .yedek-eylem { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+
+/* Ayarlar: bağlı klasörü kaldır */
+.klasor-satir { display: flex; gap: 8px; align-items: center; }
+.klasor-satir input { flex: 1; min-width: 0; }
+.klasor-satir .btn { white-space: nowrap; }
+#a-ay-uyari { margin-bottom: 14px; }
+
+/* Dosyalar: bağlı dosyayı kaldır */
+.dk-dosya { position: relative; }
+.dk-kaldir { margin-top: 8px; padding: 4px 10px; font-size: 12.5px; }

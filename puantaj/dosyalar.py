@@ -200,6 +200,27 @@ def yukle(ayarlar, tur: str, ad: str, icerik: bytes, degisme_ms=None) -> dict:
             "gunler": [g.isoformat() for g in ek.get("gunler", [])]}
 
 
+def kaldir(ayarlar, tur: str, gun: date) -> str:
+    """Kartta bağlı görünen dosyayı kaldırır: SİLİNMEZ, aynı klasördeki 'eski' alt klasörüne taşınır -> dosya adı.
+    Yalnızca ana klasörün içindeki, kartın şu an kullandığı dosya taşınabilir."""
+    if tur not in TURLER:
+        raise DosyaHatasi("Bilinmeyen dosya türü.")
+    kart = next(d for d in durum(ayarlar, gun) if d["tur"] == tur)
+    if not kart["yol"]:
+        raise DosyaHatasi(f"{TURLER[tur][0]} kartında bağlı dosya yok.")
+    yol = Path(kart["yol"])
+    ana = Path(ayarlar.deger("Ana Klasör") or "").resolve()
+    try:
+        yol.resolve().relative_to(ana)
+    except ValueError:
+        raise DosyaHatasi("Bu dosya ana klasörün dışında olduğu için uygulamadan kaldırılamaz.")
+    try:
+        yol.replace(yedek.benzersiz_yol(yol.parent / "eski", yol.name))
+    except PermissionError:
+        raise DosyaHatasi(f"{yol.name} Excel'de açık olduğu için kaldırılamadı, lütfen kapatıp tekrar deneyin.")
+    return yol.name
+
+
 def durum(ayarlar, gun: date) -> list:
     """Her tür için şu an kullanılan dosya -> [{tur, etiket, aciklama, ad, klasor, tarih, ozet, hata, tek}]."""
     ana = Path(ayarlar.deger("Ana Klasör") or "")
@@ -235,6 +256,7 @@ def durum(ayarlar, gun: date) -> list:
             hata = str(e)
         sonuc.append({"tur": tur, "etiket": etiket, "aciklama": aciklama, "tek": tek,
                       "ad": yol.name if yol else None, "klasor": yol.parent.name if yol else None,
+                      "yol": str(yol) if yol else None,
                       "tarih": f"{datetime.fromtimestamp(yol.stat().st_mtime):%d.%m.%Y %H:%M}" if yol else None,
                       "ozet": ozet, "hata": None if yol else hata})
     return sonuc

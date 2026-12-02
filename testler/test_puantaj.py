@@ -59,7 +59,7 @@ class RaporTestleri(unittest.TestCase):
         s = self.sonuc
         self.assertEqual((s.kadrolu, s.mevsimlik, s.toplam), (18, 17, 35))
         self.assertEqual(s.iceride, 16)
-        self.assertEqual(len(s.devamsizlar), 4)
+        self.assertEqual(len(s.devamsizlar), 6)  # vardiya listesi açıklaması olan 2 kişi Narsoft'a göre devamsız
 
     def test_ofis_personeli_rapora_girmez(self):
         self.assertNotIn("Feride Altun", self.k)
@@ -81,8 +81,14 @@ class RaporTestleri(unittest.TestCase):
     def test_izin_kaynaklari(self):
         self.assertEqual(self.durum("Selma Koç"), "Doğum Sonrası Rapor")         # kalıcı kayıt
         self.assertEqual(self.durum("Songül Bozkurt"), "Raporlu (Sağlık Raporu)")  # süreli kayıt
-        self.assertEqual(self.durum("Remziye Taş"), "Raporlu (Sağlık Raporu)")     # plan notu
-        self.assertEqual(self.durum("Tülay Acar"), "Yıllık İzin")                  # plan notu, ileri tarih
+        # vardiya listesindeki açıklamalar (RAPORLU, İZİNLİ) dikkate alınmaz: Narsoft puantajı esas alınır
+        self.assertEqual(self.durum("Remziye Taş"), motor.DEVAMSIZ)                # plan RAPORLU, Narsoft DEVAMSIZ
+        self.assertEqual(self.durum("Tülay Acar"), motor.DEVAMSIZ)                 # plan İZİNLİ, Narsoft kodu yok
+        # ...ama "kontrol edin" uyarısı ve Günün Notları önerisi çıkar
+        kontrol = {x["ad"]: x["oneri"] for x in self.sonuc.plan_notu_kontrol}
+        self.assertEqual(kontrol, {"Remziye Taş": "Raporlu (Sağlık Raporu)", "Tülay Acar": "Yıllık İzin"})
+        self.assertTrue(self.k["Remziye Taş"].aciklama.startswith("Vardiya listesinde: RAPORLU"))
+        self.assertTrue(any("Vardiya listesinde izin/rapor yazan" in n for n in self.sonuc.notlar))
         self.assertEqual(self.durum("Oya Tekin"), "Yıllık İzin")                   # günlük düzeltme
         self.assertEqual(self.durum("Yusuf Eren"), "Evlilik İzni")                 # Narsoft kodu
         self.assertEqual(self.k["Songül Bozkurt"].aciklama, "30.10.2026 tarihine kadar raporludur.")
@@ -110,9 +116,9 @@ class RaporTestleri(unittest.TestCase):
 
     def test_tablolar(self):
         s = self.sonuc
-        self.assertEqual(s.vardiya_bazinda_devamsizlik(), [("08:00-16:00", 3), ("08:00-18:00", 1)])
-        self.assertEqual(s.departman_devamsizlik()[0], ("Ar-Ge / Ür-Ge", 2, 1, 50.0))
-        self.assertEqual(dict(s.izin_ozeti())["Raporlu (Sağlık Raporu)"], 3)
+        self.assertEqual(s.vardiya_bazinda_devamsizlik(), [("08:00-16:00", 3), ("08:00-18:00", 1), ("Vardiya Bilgisi Yok/Eşleşmedi", 2)])
+        self.assertEqual(s.departman_devamsizlik()[0], ("Sebze Kabul Operasyon", 5, 2, 40.0))  # en çok devamsız önce
+        self.assertEqual(dict(s.izin_ozeti())["Raporlu (Sağlık Raporu)"], 2)  # plan notu RAPORLU artık sayılmaz
         self.assertEqual(list(s.hafta_sonu), [date(2026, 10, 24)])
 
     def test_notlar(self):
@@ -167,7 +173,7 @@ class RaporTestleri(unittest.TestCase):
             self.assertEqual(len(wb["Kadro Dağılımı"]._charts), 2)  # çubuk + halka
             self.assertIn("bulunamadı", wb["Yıllık İzin Bakiyeleri"]["A4"].value)  # sentetik veride izin raporu yok
             ws = wb["Yönetici Özeti"]
-            self.assertEqual([ws[c].value for c in ("A6", "D6", "H6", "K6")], [35, 17, 16, 4])
+            self.assertEqual([ws[c].value for c in ("A6", "D6", "H6", "K6")], [35, 17, 16, 6])
             self.assertEqual(ws["D6"].fill.fgColor.rgb[-6:], "4A8222")  # kurumsal zeytin yeşili
             self.assertEqual(len(ws._images), 1)  # logo
             self.assertEqual(wb["Günlük Giriş Puantajı"]["A3"].value, "Ad Soyad")
@@ -201,7 +207,7 @@ class IzinBakiyesiTestleri(unittest.TestCase):
         a = ay.Ayarlar()
         self.assertEqual(a.ozet_grubu("Etiket"), "Üretim & Etiketleme")
         self.assertEqual(a.ozet_grubu("Üretim Mekanik"), "Bakım & Teknik")
-        self.assertEqual(a.ozet_grubu("ÜR-GE"), "Ar-Ge & Kalite")
+        self.assertEqual(a.ozet_grubu("ÜR-GE"), "Ar-Ge & Ür-Ge")
         self.assertEqual(a.ozet_grubu("Muhasebe"), "Genel Yönetim")
         self.assertEqual(a.ozet_grubu(None), "Genel Yönetim")
         a.ozet_gruplama[norm("Muhasebe")] = "Finans"
@@ -341,7 +347,7 @@ class GecmisTestleri(unittest.TestCase):
             rapor.yaz(motor.hesapla(ay.yukle(AYARLAR), T, datetime(2026, 10, 26, 10, 0)), d)
             g = gecmis.rapor_gecmisi(d)
         self.assertEqual(list(g), [T])
-        self.assertEqual(sum(gecmis.tur(k["durum"]) == "devamsiz" for k in g[T].values()), 4)
+        self.assertEqual(sum(gecmis.tur(k["durum"]) == "devamsiz" for k in g[T].values()), 6)
 
 
 class GercekVeriKurallari(unittest.TestCase):
@@ -999,6 +1005,151 @@ class YedekTestleri(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "~$tmp123-2026-10-25-gunluk-puantaj-raporu.xlsx").write_bytes(b"bozuk")
             self.assertEqual(gecmis.rapor_gecmisi(d), {})
+
+
+class GecikmeTestleri(unittest.TestCase):
+    def _k(self, vardiya, giris):
+        return motor.Kisi(ad="X", anahtar="X", departman="Üretim", vardiya=vardiya, giris=giris, cikis=None,
+                          durum=motor.MEVCUT)
+
+    def test_gece_yarisi_onceki_aksam_girisi_erken_sayilir(self):
+        self.assertEqual(self._k((0, 480), 23 * 60 + 33).gecikme, -27)        # 00:00 vardiyası, 23:33 giriş: 27 dk erken
+        self.assertLess(self._k((480, 960), 23 * 60 + 34).gecikme, 0)          # 08:00 planlı, gece girmiş: geç değil
+        self.assertEqual(self._k((0, 480), 20).gecikme, 20)                    # 00:20 giriş: 20 dk geç
+        self.assertEqual(self._k((480, 960), 8 * 60 + 40).gecikme, 40)         # normal geç giriş
+        self.assertEqual(self._k((960, 0), 15 * 60 + 50).gecikme, -10)         # 16:00 vardiyası, 15:50: erken
+
+
+class GecGeldiNotuTestleri(unittest.TestCase):
+    def test_gec_geldi_notu_listede_kalir_nedeni_yazar(self):
+        a = ay.yukle(AYARLAR)
+        ilk = motor.hesapla(a, T, datetime(2026, 10, 26, 10, 0))
+        gec = ilk.gec_girenler[0]                                      # kart okutmuş, geç kalmış biri
+        devamsiz = next(k for k in ilk.devamsizlar if k.vardiya == (480, 960))  # kart okutmamış biri
+        a.duzeltmeler += [
+            {"tarih": T, "ad": gec.ad, "islem": "GEC", "deger": "", "aciklama": "Doktor randevusu"},
+            {"tarih": T, "ad": devamsiz.ad, "islem": "GEC", "deger": "09:40", "aciklama": "Trafik kazası"},
+        ]
+        s = motor.hesapla(a, T, datetime(2026, 10, 26, 10, 0))
+        k = {x.ad: x for x in s.kisiler}
+        self.assertIn(gec.ad, [x.ad for x in s.gec_girenler])          # listede kalır, sayı değişmez
+        self.assertEqual(k[gec.ad].aciklama, "Geç geldi: Doktor randevusu")
+        self.assertEqual(k[gec.ad].giris, gec.giris)                   # Narsoft saati korunur
+        self.assertEqual((k[devamsiz.ad].durum, k[devamsiz.ad].giris, k[devamsiz.ad].gecikme), (motor.MEVCUT, 580, 100))
+        self.assertIn(devamsiz.ad, [x.ad for x in s.gec_girenler])
+        self.assertEqual(len(s.gec_girenler), len(ilk.gec_girenler) + 1)
+        self.assertEqual(len(s.devamsizlar), len(ilk.devamsizlar) - 1)
+
+    def test_gec_geldi_notu_neden_ister(self):
+        _, hatalar = ay.notlari_cevir(T, [{"ad": "Deniz Aydın", "tur": "GEC", "deger": "", "aciklama": ""}])
+        self.assertTrue(hatalar and "nedenini" in hatalar[0][1])
+        ekler, hatalar = ay.notlari_cevir(T, [{"ad": "Deniz Aydın", "tur": "GEC", "deger": "09:40", "aciklama": "Trafik"}])
+        self.assertEqual((hatalar, ekler["Günlük Düzeltmeler"][0][2:]), ([], ["GEÇ", "09:40", "Trafik"]))
+        self.assertEqual(ay.dogrula("Günlük Düzeltmeler", [["26.10.2026", "Deniz Aydın", "GEÇ", "9.40", "Trafik"]]), [])
+
+
+class DepartmanBirlestirmeTestleri(unittest.TestCase):
+    def test_proses_ve_kalite_birlesir(self):
+        a = ay.yukle(AYARLAR)
+        for ham in ("Kalite", "Proses-Üretim", "PROSES ÜRETİM"):
+            self.assertEqual(motor._grupla(a, ham), "Proses & Kalite")
+        ozet = {norm(h): o for h, _, o in ay.VARSAYILAN_GRUPLAMA}
+        self.assertEqual((ozet[norm("Kalite")], ozet[norm("Proses-Üretim")]), ("Proses & Kalite", "Proses & Kalite"))
+        self.assertEqual((ozet[norm("Ar-Ge")], ozet[norm("Ür-Ge")]), ("Ar-Ge & Ür-Ge", "Ar-Ge & Ür-Ge"))   # ayrı kalır
+
+
+class PuantajEsasTestleri(unittest.TestCase):
+    def test_puantajdaki_rapor_kodu_vardiya_baslamamis_olsa_da_gecerli(self):
+        import pandas as pd
+        a = ay.yukle(AYARLAR)
+        with tempfile.TemporaryDirectory() as d:
+            kopya = Path(d) / "NARSOFT- PUANTAJ"
+            shutil.copytree(sentetik_veri_uret.KOK, kopya)
+            a.genel["Ana Klasör"] = str(kopya)
+            ilk = motor.hesapla(a, T, datetime(2026, 10, 26, 10, 0))
+            hedef = next(k for k in ilk.kisiler if k.durum == motor.HENUZ)  # vardiyası 10:00'da başlamamış biri
+            dosya = next((kopya / "EKİM PUANTAJ").glob("*Rapor.xlsx"))
+            df = pd.read_excel(dosya)
+            ad, soyad = df["Adı"].astype(str), df["Soyadı"].astype(str)
+            sec = ((ad + " " + soyad).map(norm) == hedef.anahtar) & (pd.to_datetime(df["Tarih"]).dt.date == T)
+            self.assertEqual(sec.sum(), 1)
+            df.loc[sec, ["Durum", "Giriş Saat1", "Çıkış Saat1"]] = ["İSTİRAHAT", "", ""]
+            df.to_excel(dosya, index=False)
+            s = motor.hesapla(a, T, datetime(2026, 10, 26, 10, 0))
+            self.assertEqual(next(k for k in s.kisiler if k.anahtar == hedef.anahtar).durum, "Raporlu (Sağlık Raporu)")
+
+
+class PlanVardiyasiTestleri(unittest.TestCase):
+    def test_bugun_girisi_yoksa_plan_vardiyasi_esas_dunku_farkli_vardiya_uyari(self):
+        """İK kararı (01.12.2026): plan 08-16, kişi dün 16-00 çalışmış ve bugün girişi yok -> plandaki 08-16 esas."""
+        import pandas as pd
+        a = ay.yukle(AYARLAR)
+        with tempfile.TemporaryDirectory() as d:
+            kopya = Path(d) / "NARSOFT- PUANTAJ"
+            shutil.copytree(sentetik_veri_uret.KOK, kopya)
+            a.genel["Ana Klasör"] = str(kopya)
+            t = date(2026, 10, 27)  # salı: dün (pazartesi) aynı plan haftası
+            dosya = next((kopya / "EKİM PUANTAJ").glob("*Rapor.xlsx"))
+            df = pd.read_excel(dosya)
+            gun = pd.to_datetime(df["Tarih"]).dt.date
+            ilk = motor.hesapla(a, T, datetime(2026, 10, 26, 10, 0))
+            hedef = next(k for k in ilk.kisiler if k.vardiya == (480, 960) and k.durum == motor.MEVCUT)
+            sec = (df["Adı"].astype(str) + " " + df["Soyadı"].astype(str)).map(norm) == hedef.anahtar
+            dun = df[sec & (gun == T)].copy()
+            dun[["Giriş Saat1", "Çıkış Saat1", "Durum"]] = ["15:55", "00:02", ""]   # pazartesi 16-00 çalıştı
+            bugun = dun.copy()
+            bugun["Tarih"] = pd.Timestamp(t)
+            bugun[["Giriş Saat1", "Çıkış Saat1", "Durum"]] = ["", "", "DEVAMSIZ"]   # salı girişi yok
+            diger = df[~sec].copy()
+            diger_t = diger[gun[~sec] == T].copy()
+            diger_t["Tarih"] = pd.Timestamp(t)
+            pd.concat([diger, dun, diger_t, bugun]).to_excel(kopya / "EKİM PUANTAJ" / "27102026081500Rapor.xlsx", index=False)
+            s = motor.hesapla(a, t, datetime(2026, 10, 27, 10, 0))
+            k = next(x for x in s.kisiler if x.anahtar == hedef.anahtar)
+            self.assertEqual((k.vardiya, k.durum), ((480, 960), motor.DEVAMSIZ))   # plan esas: 10:00'da devamsız
+            self.assertTrue(any("Dün planındakinden farklı vardiyada" in n and hedef.ad in n for n in s.notlar))
+
+
+class DosyaKaldirTestleri(unittest.TestCase):
+    def test_bagli_dosya_kaldirilir_silinmez(self):
+        from puantaj import dosyalar
+        a = ay.yukle(AYARLAR)
+        with tempfile.TemporaryDirectory() as d:
+            kopya = Path(d) / "NARSOFT- PUANTAJ"
+            shutil.copytree(sentetik_veri_uret.KOK, kopya)
+            a.genel["Ana Klasör"] = str(kopya)
+            kart = next(x for x in dosyalar.durum(a, T) if x["tur"] == "mevsimlik")
+            self.assertTrue(kart["ad"])
+            ad = dosyalar.kaldir(a, "mevsimlik", T)
+            self.assertFalse((kopya / ad).exists())
+            self.assertEqual(len(list((kopya / "eski").glob(f"* {ad}"))), 1)        # silinmedi, eski/'ye taşındı
+            self.assertIsNone(next(x for x in dosyalar.durum(a, T) if x["tur"] == "mevsimlik")["ad"])
+            with self.assertRaises(dosyalar.DosyaHatasi):                           # artık bağlı dosya yok
+                dosyalar.kaldir(a, "mevsimlik", T)
+            s = motor.hesapla(a, T, datetime(2026, 10, 26, 10, 0))                   # rapor yine üretilir
+            self.assertTrue(any("MEVSİMLİK" in n for n in s.notlar))
+
+
+class TasinabilirTestleri(unittest.TestCase):
+    def test_flashta_her_bilgisayar_kendi_ayarini_hatirlar(self):
+        from puantaj import uygulama
+        eski = (uygulama.TASINABILIR, uygulama.KLASOR, uygulama.AYAR_DOSYASI, uygulama.BILGISAYAR)
+        with tempfile.TemporaryDirectory() as d:
+            try:
+                uygulama.TASINABILIR, uygulama.KLASOR = True, Path(d) / "veri"
+                uygulama.AYAR_DOSYASI = uygulama.KLASOR / "uygulama.json"
+                uygulama.BILGISAYAR = "PC-A"
+                uygulama.ayar_yaz(ayarlar_yolu=r"C:\A\Puantaj_Ayarlar.xlsx")
+                uygulama.BILGISAYAR = "PC-B"
+                self.assertEqual(uygulama.ayar_oku(), {})  # yeni bilgisayar: kurulum ekranı açılır
+                uygulama.ayar_yaz(ayarlar_yolu=r"D:\B\Puantaj_Ayarlar.xlsx")
+                uygulama.BILGISAYAR = "PC-A"
+                self.assertEqual(uygulama.ayar_oku()["ayarlar_yolu"], r"C:\A\Puantaj_Ayarlar.xlsx")
+                self.assertFalse(uygulama.gorev_kur("09:30", "x")[0])  # flash'ta otomatik görev kurulmaz
+                self.assertFalse(uygulama.gorev_var_mi())
+                self.assertEqual([x.name for x in uygulama.KLASOR.iterdir()], ["uygulama.json"])  # geçici dosya kalmaz
+            finally:
+                uygulama.TASINABILIR, uygulama.KLASOR, uygulama.AYAR_DOSYASI, uygulama.BILGISAYAR = eski
 
 
 class HataTestleri(unittest.TestCase):

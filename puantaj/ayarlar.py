@@ -19,7 +19,7 @@ IZIN_KATEGORILERI = [
     "Yıllık İzin", "Raporlu (Sağlık Raporu)", "Raporlu (İş Kazası)", "Doğum İzni",
     "Doğum Sonrası Rapor", "Ücretsiz İzin", "Ücretli İzin", "Görevli İzinli", "Evlilik İzni",
 ]
-DUZELTME_ISLEMLERI = ["MEVCUT", "İZİN", "VARDİYA", "AYRILDI"]
+DUZELTME_ISLEMLERI = ["MEVCUT", "İZİN", "VARDİYA", "AYRILDI", "GEÇ"]
 
 _GRUPLAMA_2 = [
     ("Ar-Ge", "Ar-Ge / Ür-Ge"), ("Ür-Ge", "Ar-Ge / Ür-Ge"), ("ÜR-GE", "Ar-Ge / Ür-Ge"),
@@ -33,21 +33,26 @@ _GRUPLAMA_2 = [
     ("Yemekhane Obasan", "İnsan Kaynakları"), ("Obasan Yemekhane", "İnsan Kaynakları"),
     ("Yemekhane - İnsan Kaynakları", "İnsan Kaynakları"), ("İnsan Kaynakları ve İdari İşler", "İnsan Kaynakları"),
     ("Mali İşler- İdari İşler", "Mali İşler"), ("Mali İşler - İdari İşler", "Mali İşler"),
+    # Proses ve Kalite tek departman (İK isteği, 01.12.2026)
+    ("Kalite", "Proses & Kalite"), ("Proses-Üretim", "Proses & Kalite"), ("Proses", "Proses & Kalite"),
+    ("Proses & Kalite", "Proses & Kalite"),
 ] + [(d, d) for d in [
-    "Bakım", "Etiket", "Kalite", "Muhasebe", "Satın Alma", "Sebze Kabul Operasyon", "Üretim",
+    "Bakım", "Etiket", "Muhasebe", "Satın Alma", "Sebze Kabul Operasyon", "Üretim",
     "İnsan Kaynakları", "Ziraat", "Planlama", "Genel Müdürlük", "Direktörlük", "Mali İşler",
-    "Proses-Üretim", "Operasyon Direktörlüğü",
+    "Operasyon Direktörlüğü",
 ]]
 
 # Kadro Dağılımı sekmesindeki (Power BI "Departman (Grup)" ekranı) üst gruplar. Ham departman adı -> özet grup.
 # Burada olmayan departmanlar "Genel Yönetim" sayılır. Ayarlar dosyasındaki "Özet Grubu" sütunu bunu ezer.
 GENEL_YONETIM = "Genel Yönetim"
 OZET_VARSAYILAN = {
-    **{d: "Üretim & Etiketleme" for d in ("Üretim", "Etiket", "Proses-Üretim")},
+    **{d: "Üretim & Etiketleme" for d in ("Üretim", "Etiket")},
     "Sebze Kabul Operasyon": "Sebze Kabul Operasyon",
     **{d: "Bakım & Teknik" for d in ("Bakım", "Elektrik", "Mekanik", "Kazan", "Teknik", "Üretim Mekanik")},
     **{d: "Depo & Sevkiyat" for d in ("Depo", "Sevkiyat", "Depo ve Sevkiyat", "Depo - Forklift", "Lojistik")},
-    **{d: "Ar-Ge & Kalite" for d in ("Ar-Ge", "Ür-Ge", "ÜR-GE", "Kalite")},
+    **{d: "Ar-Ge & Ür-Ge" for d in ("Ar-Ge", "Ür-Ge", "ÜR-GE", "Ar-Ge / Ür-Ge")},
+    # Proses ve Kalite birleşik grup; Ar-Ge / Ür-Ge ayrı kalır (İK isteği, 01.12.2026)
+    **{d: "Proses & Kalite" for d in ("Kalite", "Proses-Üretim", "Proses", "Proses & Kalite")},
 }
 _OZET_NORM = {norm(k): v for k, v in OZET_VARSAYILAN.items()}
 # Bakım alt birimleri rapor ve izin bakiyelerinde "Bakım" altında toplanır (ayarlardaki satır bunu ezer)
@@ -117,7 +122,8 @@ ACIKLAMA_SATIRLARI = {
     "Departman Gruplama": "Vardiya planı/Narsoft departman adlarının rapordaki grubu. Özet Grubu: Kadro Dağılımı "
                           "sekmesindeki üst grup (boşsa varsayılan, o da yoksa Genel Yönetim).",
     "Günlük Düzeltmeler": "Sadece o tarihe uygulanır. İşlem: MEVCUT (Değer=giriş saati, boşsa vardiya başı), "
-                          "İZİN (Değer=izin kategorisi), VARDİYA (Değer=örn. 16:00-00:00), AYRILDI.",
+                          "İZİN (Değer=izin kategorisi), VARDİYA (Değer=örn. 16:00-00:00), AYRILDI, "
+                          "GEÇ (Değer=geliş saati, kart okuttuysa boş; Açıklama=gecikmenin nedeni).",
     "İzin Hareketleri": "Mavi yaka yıllık izin bakiyesine uygulanır. KULLANIM: Gün kadar düşer. DÜZELTME: Gün kadar "
                         "ekler (eksi yazılırsa düşer). EKLE: listeye yeni kişi (Gün=başlangıç bakiyesi). ÇIKAR: listeden "
                         "çıkarır. TUT: personel listesinde olmasa da listede kalır. HARİÇ: otomatik eklenmez. "
@@ -317,7 +323,7 @@ def dogrula(sekme, satirlar) -> list:
         if sekme == "Günlük Düzeltmeler" and d.get("İşlem"):
             islem = norm(d["İşlem"])
             if islem not in {norm(x) for x in DUZELTME_ISLEMLERI}:
-                hatalar.append(f"{on}: İşlem MEVCUT, İZİN, VARDİYA veya AYRILDI olmalı.")
+                hatalar.append(f"{on}: İşlem MEVCUT, İZİN, VARDİYA, AYRILDI veya GEÇ olmalı.")
             elif islem == "VARDIYA" and not vardiya_ayristir(d.get("Değer")):
                 hatalar.append(f"{on}: VARDİYA işleminde Değer örn. 16:00-00:00 olmalı.")
             elif islem == "IZIN" and d.get("Değer") not in IZIN_KATEGORILERI:
@@ -325,6 +331,8 @@ def dogrula(sekme, satirlar) -> list:
                                f"({', '.join(IZIN_KATEGORILERI)}).")
             elif islem == "MEVCUT" and d.get("Değer") and not re.fullmatch(r"\s*\d{1,2}[:.]\d{2}\s*", d["Değer"]):
                 hatalar.append(f"{on}: MEVCUT işleminde Değer giriş saati (örn. 08:30) olmalı ya da boş bırakılmalı.")
+            elif islem == "GEC" and d.get("Değer") and not re.fullmatch(r"\s*\d{1,2}[:.]\d{2}\s*", d["Değer"]):
+                hatalar.append(f"{on}: GEÇ işleminde Değer geliş saati (örn. 09:40) olmalı ya da boş bırakılmalı.")
         if sekme == "Resmi Tatiller" and d.get("Gün") and _gun_sayisi(d["Gün"]) not in (1.0, 0.5):
             hatalar.append(f"{on}: Gün 1 (tam gün) veya 0,5 (arife) olmalı.")
         if sekme == "İzin Hareketleri" and d.get("İşlem"):
@@ -435,7 +443,7 @@ def sablon_olustur(yol, veriler: dict | None = None):
 # Tek satırlık notu (kim, ne oldu, ne kadar süre) doğru sekmeye çevirir: sadece bugün -> Günlük Düzeltmeler,
 # bu hafta / tarih aralığı -> Vardiya İstisnaları veya İzin-Rapor Kayıtları.
 NOT_TURLERI = {"VARDIYA": "Vardiya değişti", "IZIN": "İzinli / raporlu", "MEVCUT": "Kart okutmadan içeride",
-               "AYRILDI": "İşten ayrıldı"}
+               "AYRILDI": "İşten ayrıldı", "GEC": "Geç geldi"}
 SURELI_TURLER = {"VARDIYA": "Vardiya İstisnaları", "IZIN": "İzin-Rapor Kayıtları"}
 IZIN_FIILI = {"Yıllık İzin": "yıllık izinlidir", "Ücretsiz İzin": "ücretsiz izinlidir", "Ücretli İzin": "ücretli izinlidir",
               "Doğum İzni": "doğum iznindedir", "Görevli İzinli": "görevli izinlidir", "Evlilik İzni": "evlilik iznindedir"}
@@ -474,6 +482,12 @@ def notlari_cevir(gun: date, notlar: list):
         if tur == "MEVCUT" and deger and not re.fullmatch(r"\d{1,2}[:.]\d{2}", deger):
             hatalar.append((i, "Giriş saati örn. 08:30 olmalı ya da boş bırakılmalı."))
             continue
+        if tur == "GEC" and deger and not re.fullmatch(r"\d{1,2}[:.]\d{2}", deger):
+            hatalar.append((i, "Geliş saati örn. 09:40 olmalı; kart okuttuysa boş bırakın."))
+            continue
+        if tur == "GEC" and not aciklama:
+            hatalar.append((i, "Geç gelme nedenini Açıklama'ya yazın."))
+            continue
         if tur not in SURELI_TURLER:
             sure = "bugun"
         bas, bit = gun, gun
@@ -491,7 +505,7 @@ def notlari_cevir(gun: date, notlar: list):
             aciklama = _izin_aciklamasi(deger, bas, bit)
         tr = lambda t: t.strftime("%d.%m.%Y")  # noqa: E731
         if sure == "bugun":
-            islem = {"VARDIYA": "VARDİYA", "IZIN": "İZİN"}.get(tur, tur)
+            islem = {"VARDIYA": "VARDİYA", "IZIN": "İZİN", "GEC": "GEÇ"}.get(tur, tur)
             ekler.setdefault("Günlük Düzeltmeler", []).append([tr(gun), ad, islem, deger, aciklama])
         elif tur == "VARDIYA":
             ekler.setdefault("Vardiya İstisnaları", []).append([ad, deger, tr(bas), tr(bit), aciklama])

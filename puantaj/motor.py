@@ -7,7 +7,7 @@ from pathlib import Path
 from . import izin as izin_mod
 from . import okuyucular as ok
 from .ayarlar import IZIN_KATEGORILERI, Ayarlar, gecerli_mi
-from .metin import (GUN_ADLARI, baslik_harf, bos_mu, dk_metin, metindeki_tarihler, norm, saat_dk,
+from .metin import (GUN_ADLARI, baslik_harf, bos_mu, dk_metin, norm, saat_dk,
                     tarih_metin, vardiya_ayristir, vardiya_etiketi)
 
 MEVCUT = "MEVCUT"
@@ -56,7 +56,10 @@ class Kisi:
             return None
         if any(bas <= self.vardiya[0] + 15 and bit >= self.giris - 15 for bas, bit in self.saatlik_izin):
             return None  # vardiya başını kapsayan saatlik izin: geç giriş sayılmaz
-        return self.giris - self.vardiya[0]
+        # Gece yarısı: 00:00 vardiyasına 23:33'te okutan 27 dk ERKEN gelmiştir (1413 dk geç değil). 12 saatten fazla
+        # "geç" görünen giriş önceki akşamdan yapılmış erken giriştir -> negatif (erken) değer.
+        fark = (self.giris - self.vardiya[0]) % 1440
+        return fark - 1440 if fark > 720 else fark
 
 
 @dataclass
@@ -78,6 +81,7 @@ class Sonuc:
     izin_oto: dict = field(default_factory=dict)        # personel listelerinden otomatik eklenen / çıkarılanlar
     izin_duzen_kaynagi: Path | None = None              # haftada 5 gün çalışanlar listesi (izin gün hesabı)
     kadro_kisileri: dict = field(default_factory=dict)  # özet grup -> [{ad, departman, tur}]
+    plan_notu_kontrol: list = field(default_factory=list)  # [{ad, metin, oneri}] vardiya listesinde izin/rapor yazan, Narsoft'ta kodu olmayan
     grup_durum: dict = field(default_factory=dict)      # özet grup -> {iceride, cikti, devamsiz, izinli, henuz, diger}
     trend: list = field(default_factory=list)           # Narsoft dosyasındaki günler -> günlük sayım
     kesin_gunler: list = field(default_factory=list)    # rapor gününden önceki tamamlanmış günler (_kesin_gunler)
@@ -170,24 +174,17 @@ def saatlik_izin_metni(araliklar) -> str:
     return "Saatlik izin " + ", ".join(f"{dk_metin(a)}–{dk_metin(b)}" for a, b in araliklar)
 
 
-def _plan_notu_izin(metin: str, gun: date):
-    """Vardiya planı serbest metnindeki RAPORLU/İZİNLİ notunu izin kategorisine çevirir.
-
-    Metinde geçen en geç tarih T'den önceyse not güncelliğini yitirmiş sayılır -> (None, True).
-    """
+def plan_aciklama_turu(metin) -> str | None:
+    """Vardiya listesindeki açıklamanın (RAPORLU, İZİNLİ...) karşılığı olabilecek izin türü. Durumu DEĞİŞTİRMEZ;
+    yalnızca 'kontrol edin' uyarısı ve Günün Notları önerisi için kullanılır (durum Narsoft puantajından belirlenir)."""
     n = norm(metin)
     if "RAPOR" in n:
-        kategori = "Raporlu (İş Kazası)" if "KAZA" in n else "Raporlu (Sağlık Raporu)"
-    elif "UCRETSIZ" in n or "UCRSIZ" in n:
-        kategori = "Ücretsiz İzin"
-    elif "IZIN" in n:
-        kategori = "Yıllık İzin"
-    else:
-        return None, False
-    tarihler = metindeki_tarihler(metin, gun.year)
-    if tarihler and max(tarihler) < gun:
-        return None, True
-    return kategori, False
+        return "Raporlu (İş Kazası)" if "KAZA" in n else "Raporlu (Sağlık Raporu)"
+    if "UCRETSIZ" in n or "UCRSIZ" in n:
+        return "Ücretsiz İzin"
+    if "IZIN" in n:
+        return "Yıllık İzin"
+    return None
 
 
 def _narsoft_satirlari(df, gun):
@@ -294,7 +291,7 @@ def hesapla(ayarlar: Ayarlar, gun: date, rapor_ani: datetime | None = None) -> S
     # --- Kişi bazında sınıflandırma ----------------------------------------------
     vardiya_ist = [v for v in ayarlar.vardiya_istisnalari if gecerli_mi(v, gun)]
     izin_kay = {norm(k["ad"]): k for k in ayarlar.izin_kayitlari if gecerli_mi(k, gun)}
-    eslesmeyen, listede_olmayan, teyit, uygulanan_ist, eski_notlar, duzeltme_notlari = [], [], [], [], [], []
+    eslesmeyen, listede_olmayan, teyit, uygulanan_ist, duzeltme_notlari, plan_kontrol = [], [], [], [], [], []
     plan_disi = []
     elle_vardiya = {norm(v["ad"]) for v in vardiya_ist} | {norm(d["ad"]) for d in gunluk if d["islem"] == "VARDIYA"}
     henuz_sayisi = 0
@@ -308,7 +305,7 @@ def hesapla(ayarlar: Ayarlar, gun: date, rapor_ani: datetime | None = None) -> S
         p = plan.get(anahtar) or plan.get(anahtar.replace(" ", ""))
         sabit, staj, izin_k = ayarlar.sabit_departman.get(anahtar), ayarlar.stajyerler.get(anahtar), izin_kay.get(anahtar)
         ad = baslik_harf(p["ad"] if p else f"{s.get('Adı')} {s.get('Soyadı')}")
-        plan_notu = None
+        plan_aciklama = None
         # Narsoft'ta Kadro Adı 'Stajyer' olanlar da (lise stajyeri listesinde olmasalar bile) devamsızlığa girmez
         n_staj = not staj and norm(s.get("Kadro Adı")) in haric_kadro
 
@@ -318,13 +315,16 @@ def hesapla(ayarlar: Ayarlar, gun: date, rapor_ani: datetime | None = None) -> S
             departman = _grupla(ayarlar, p["departman"] or s.get("Departman Adı"))
             vardiya = vardiya_ayristir(p["vardiya_metni"])
             if vardiya is None and p["vardiya_metni"]:
-                plan_notu = p["vardiya_metni"]
+                # Plandaki açıklama (İZİNLİ, RAPORLU vb.) dikkate alınmaz: durum puantajdan (Narsoft), vardiya da
+                # önceki günlerin giriş-çıkışından belirlenir
+                vardiya = _vardiya_tahmin(narsoft, gun, anahtar, s.get("Kadro Adı"))
+                plan_aciklama = p["vardiya_metni"]
             elif vardiya and saat_dk(s.get("Giriş Saat1")) is None and anahtar not in elle_vardiya:
-                # plan 08-16 dese de dün 16-00 çalıştıysa bugün de o vardiyadadır (henüz başlamamış olabilir)
+                # Bu haftanın planındaki vardiya esastır (İK'nın uygulaması); dün farklı vardiyada çalıştıysa
+                # yalnızca 'planı teyit edin' uyarısı verilir
                 dunku = _dunku_vardiya(narsoft, gun, anahtar)
                 if dunku and dunku[0] != vardiya[0]:
                     plan_disi.append(f"{ad} (plan {vardiya_etiketi(vardiya)}, dün {vardiya_etiketi(dunku)})")
-                    vardiya = dunku
         elif staj and staj["departman"]:
             departman, vardiya = _grupla(ayarlar, staj["departman"]), staj["vardiya"]
         elif izin_k and izin_k["departman"]:
@@ -344,6 +344,7 @@ def hesapla(ayarlar: Ayarlar, gun: date, rapor_ani: datetime | None = None) -> S
         giris, cikis = saat_dk(s.get("Giriş Saat1")), saat_dk(s.get("Çıkış Saat1"))
         kod = norm(s.get("Durum"))
         izin, aciklama, durum = None, "-", None
+        gec_nedeni = None
         saatlik = saatlik_izin(s.get("Durum"))
         if saatlik:
             aciklama = saatlik_izin_metni(saatlik)
@@ -361,6 +362,15 @@ def hesapla(ayarlar: Ayarlar, gun: date, rapor_ani: datetime | None = None) -> S
                 izin = d["deger"] or "Yıllık İzin"
                 aciklama = d["aciklama"] or "-"
                 duzeltme_notlari.append(f"{ad}: bugün {izin} olarak işlendi.")
+            elif d["islem"] == "GEC":
+                # Günün Notları 'Geç geldi': geç giriş listesinde kalır, nedeni açıklamada yazar.
+                # Kart okutmadan geldiyse notta yazılan geliş saati giriş sayılır.
+                if giris is None and saat_dk(d["deger"]) is not None:
+                    giris, cikis = saat_dk(d["deger"]), None
+                gec_nedeni = d["aciklama"] or "-"
+                if giris is None:
+                    duzeltme_notlari.append(f"{ad}: 'Geç geldi' notu var ama Narsoft'ta girişi yok; "
+                                            "Günün Notları'nda geliş saatini yazın.")
 
         if staj or n_staj:
             durum = MEVCUT if giris is not None else (STAJYER if staj else NARSOFT_STAJYER)
@@ -380,21 +390,23 @@ def hesapla(ayarlar: Ayarlar, gun: date, rapor_ani: datetime | None = None) -> S
         elif kod in TATIL_KODLARI:
             durum = TATIL_KODLARI[kod]
         else:
-            kategori, eski = _plan_notu_izin(plan_notu, gun) if plan_notu else (None, False)
-            if eski:
-                eski_notlar.append(f"{ad} (\"{plan_notu}\")")
-            if kategori and kod in ("", "DEVAMSIZ"):
-                izin, aciklama, durum = kategori, plan_notu, kategori
+            if kod in IZIN_KODLARI:  # puantajdaki izin/rapor kodu esastır; vardiyası başlamamış olsa da izinlidir
+                izin = IZIN_KODLARI[kod]
+                durum = izin
             elif vardiya is not None and vardiya[0] > simdi:
                 durum = HENUZ
                 henuz_sayisi += 1
-            elif kod in IZIN_KODLARI:
-                izin = IZIN_KODLARI[kod]
-                durum = izin
             elif kod in ("", "DEVAMSIZ"):
                 durum = DEVAMSIZ
             else:
                 durum = str(s.get("Durum")).strip()
+
+        if gec_nedeni and durum == MEVCUT:
+            aciklama = f"Geç geldi: {gec_nedeni}" + (f" · {aciklama}" if aciklama not in ("-", "") else "")
+        oneri = plan_aciklama_turu(plan_aciklama) if plan_aciklama else None
+        if oneri and durum in (DEVAMSIZ, HENUZ):
+            aciklama = f"Vardiya listesinde: {plan_aciklama}"
+            plan_kontrol.append({"ad": ad, "metin": plan_aciklama, "oneri": oneri})
 
         if staj or norm(s.get("Kadro Adı")) in haric_kadro:
             pass  # stajyerler personel sayısına zaten dahil değil
@@ -419,11 +431,15 @@ def hesapla(ayarlar: Ayarlar, gun: date, rapor_ani: datetime | None = None) -> S
         notlar.append(f"{henuz_sayisi} kişinin vardiyası rapor saatinde ({dk_metin(simdi % 1440)}) henüz başlamadığı "
                       "için devamsızlığa dahil edilmedi.")
     if plan_disi:
-        notlar.append("Dün planındakinden farklı vardiyada çalıştığı için bugün de o vardiyada kabul edilenler, "
+        notlar.append("Dün planındakinden farklı vardiyada çalışanlar (bugün plandaki vardiya esas alındı), "
                       "lütfen planı teyit ediniz: " + ", ".join(plan_disi) + ".")
     if uygulanan_ist:
         notlar.append("Vardiya istisnası uygulananlar: " + "; ".join(uygulanan_ist) + ".")
     notlar.extend(duzeltme_notlari)
+    if plan_kontrol:
+        notlar.append("Vardiya listesinde izin/rapor yazan ama Narsoft'ta kodu olmayanlar Narsoft'a göre değerlendirildi; "
+                      "doğruysa Günün Notları'ndan izin/rapor girin: "
+                      + ", ".join(f"{x['ad']} (\"{x['metin']}\")" for x in plan_kontrol) + ".")
     if teyit:
         notlar.append("Giriş kaydı olmadan çıkış kaydı olan (gece vardiyası olabilir) ve MEVCUT işlenen kişiler, "
                       "lütfen teyit ediniz: " + ", ".join(teyit) + ".")
@@ -436,13 +452,11 @@ def hesapla(ayarlar: Ayarlar, gun: date, rapor_ani: datetime | None = None) -> S
     if listede_olmayan:
         notlar.append(f"PERLİST/MEVSİMLİK listesinde bulunmayanlar ({len(listede_olmayan)} kişi, toplam personel "
                       "sayısına dahil edilmedi): " + ", ".join(listede_olmayan) + ".")
-    if eski_notlar:
-        notlar.append("Vardiya planındaki tarihi geçmiş notlar dikkate alınmadı, Narsoft kodu esas alındı: "
-                      + ", ".join(eski_notlar) + ".")
     notlar.append("Veri kaynağı: " + "; ".join(f"{k}: {Path(v).parent.name}\\{Path(v).name}" for k, v in kaynaklar.items()) + ".")
 
     sonuc = Sonuc(gun=gun, rapor_ani=rapor_ani, kisiler=kisiler, kadrolu=kadrolu_sayi, mevsimlik=mevsimlik_sayi,
-                  gec_esik=int(ayarlar.deger("Geç Giriş Eşiği (dk)", 15)), notlar=notlar, kaynaklar=kaynaklar)
+                  gec_esik=int(ayarlar.deger("Geç Giriş Eşiği (dk)", 15)), notlar=notlar, kaynaklar=kaynaklar,
+                  plan_notu_kontrol=plan_kontrol)
     # Geçmiş günler (trend, önceki gün, hafta sonu) için: kişi yalnızca çıkış tarihinden SONRAKİ günlerde düşer;
     # AYRILDI notu yalnızca kendi gününe uygulanır. Böylece bugün girilen bir çıkış geçmiş günleri değiştirmez.
     cikis_t = {a: c["tarih"] for a, c in ayarlar.cikislar.items()}

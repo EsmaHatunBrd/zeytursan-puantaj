@@ -17,7 +17,7 @@ from pathlib import Path
 from .calistir import ozet_metni, rapor_uret
 from .okuyucular import EksikDosya
 
-GUNLUK = Path(os.environ.get("APPDATA", Path.home())) / "ZeytursanPuantaj" / "calisma_gunlugu.txt"
+from .uygulama import GUNLUK  # noqa: E402  (taşınabilir modda uygulamanın yanındaki 'veri' klasörü)
 WEB_PORT = 8765
 
 

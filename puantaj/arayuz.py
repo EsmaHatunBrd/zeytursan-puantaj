@@ -15,7 +15,7 @@ from .calistir import bilinen_adlar, cikti_klasoru, kaynak_durumu, ozet_metni, r
 from .metin import norm, tarih_oku, vardiya_ayristir
 from .okuyucular import EksikDosya
 
-UYGULAMA_KLASORU = Path(os.environ.get("APPDATA", Path.home())) / "ZeytursanPuantaj"
+from .uygulama import KLASOR as UYGULAMA_KLASORU  # noqa: E402
 UYGULAMA_AYARI = UYGULAMA_KLASORU / "uygulama.json"
 GOREV_ADI = "Zeytursan Puantaj Raporu"
 VARDIYA_ONERILERI = ["08:00-16:00", "16:00-00:00", "00:00-08:00", "08:00-18:00", "09:00-17:00"]

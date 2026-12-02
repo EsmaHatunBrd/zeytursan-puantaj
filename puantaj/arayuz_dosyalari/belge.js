@@ -92,7 +92,7 @@ async function basla() {
       ${kutu(v.devamsizlar.length, `<h2>Devamsız Personel (${v.devamsizlar.length})</h2>
         ${tablo(["Ad Soyad", "Departman", "Vardiya"], v.devamsizlar.map((k) => `<tr><td><b>${esc(k.ad)}</b></td><td>${esc(k.departman)}</td><td>${esc(k.vardiya)}</td></tr>`), "Devamsız personel yok.")}`)}
       ${kutu(v.gec_girenler.length, `<h2>Geç Giriş (${v.gec_esik} dk ve üzeri) (${v.gec_girenler.length})</h2>
-        ${tablo(["Ad Soyad", "Departman", "Giriş#", "Gecikme#"], v.gec_girenler.map((k) => `<tr><td><b>${esc(k.ad)}</b></td><td>${esc(k.departman)}</td><td class="s">${esc(k.giris)}</td><td class="s">${k.gecikme} dk</td></tr>`), "Geç giriş yok.")}`)}
+        ${tablo(["Ad Soyad", "Departman", "Giriş#", "Gecikme#", "Açıklama"], v.gec_girenler.map((k) => `<tr><td><b>${esc(k.ad)}</b></td><td>${esc(k.departman)}</td><td class="s">${esc(k.giris)}</td><td class="s">${k.gecikme} dk</td><td>${esc(k.aciklama && k.aciklama !== "-" ? k.aciklama : "")}</td></tr>`), "Geç giriş yok.")}`)}
     </div>
     ${kutu(vo.length, `<h2>Vardiya Özeti</h2>
       ${tablo(["Vardiya", "Planlı#", "Gelen#", "Vardiyası başlamadı#", "Devamsız#", "İzinli / raporlu#"], vo.map(([ad, s]) =>

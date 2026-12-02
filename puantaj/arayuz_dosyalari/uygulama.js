@@ -289,9 +289,9 @@ function raporIcerik(k) {
   if (k === "devamsiz") return tablo(["Ad Soyad", "Departman", "Vardiya", "Durum"],
     s.devamsizlar.map((x) => `<tr><td><b>${esc(x.ad)}</b></td><td>${esc(x.departman)}</td><td>${esc(x.vardiya)}</td><td>${rozet(x)}</td></tr>`),
     "Bugün devamsız personel yok.");
-  if (k === "gec") return tablo(["Ad Soyad", "Departman", "Vardiya", "Giriş", "Gecikme"],
+  if (k === "gec") return tablo(["Ad Soyad", "Departman", "Vardiya", "Giriş", "Gecikme", "Açıklama"],
     s.gec_girenler.map((x) => `<tr><td><b>${esc(x.ad)}</b></td><td>${esc(x.departman)}</td><td>${esc(x.vardiya)}</td>
-      <td class="sayi">${esc(x.giris)}</td><td class="sayi gecikme">${x.gecikme} dk</td></tr>`),
+      <td class="sayi">${esc(x.giris)}</td><td class="sayi gecikme">${x.gecikme} dk</td><td>${esc(x.aciklama && x.aciklama !== "-" ? x.aciklama : "")}</td></tr>`),
     `${s.gec_esik} dakika ve üzeri geç giriş yok.`);
   if (k === "izin") return tablo(["Ad Soyad", "Departman", "Durum", "Açıklama"],
     s.izinliler.map((x) => `<tr><td><b>${esc(x.ad)}</b></td><td>${esc(x.departman)}</td><td><span class="rozet r-izin">${esc(x.izin)}</span></td>
@@ -496,7 +496,7 @@ function kaydetCubugu() {
 // ------------------------------------------------------------------ GÜNÜN NOTLARI
 // Tek satırlık not (kim, ne oldu, ne kadar süre). Sunucu notu doğru sekmeye yazar: sadece bugün -> Günlük Düzeltmeler,
 // bu hafta / tarih aralığı -> Vardiya İstisnaları veya İzin-Rapor Kayıtları (bkz. ayarlar.notlari_cevir).
-const NOT_TURLERI = [["VARDIYA", "Vardiya değişti"], ["IZIN", "İzinli / raporlu"], ["MEVCUT", "Kart okutmadan içeride"], ["AYRILDI", "İşten ayrıldı"]];
+const NOT_TURLERI = [["VARDIYA", "Vardiya değişti"], ["IZIN", "İzinli / raporlu"], ["GEC", "Geç geldi"], ["MEVCUT", "Kart okutmadan içeride"], ["AYRILDI", "İşten ayrıldı"]];
 const VARSAYILAN_SURE = { VARDIYA: "hafta", IZIN: "bugun" };
 const bosNot = () => ({ ad: "", tur: "", deger: "", sure: "bugun", bas: "", bit: "", aciklama: "" });
 const doluNot = (n) => [n.ad, n.tur, n.deger, n.aciklama].some((v) => String(v || "").trim());
@@ -519,6 +519,10 @@ function notlarSayfasi() {
     <h2 style="margin:28px 0 12px">Bu tarihte geçerli notlar</h2>
     <div id="n-liste"><div class="iskelet" style="height:120px"></div></div>`;
   D.kirli = { sekme: "Günün Notları", satirlar: [bosNot()], ilk: JSON.stringify([bosNot()]), hatalar: [], ozelKaydet: notlariKaydet };
+  if (D.notAktar) {  // panodaki 'Günün Notları'na aktar': satırlar hazır gelir, kullanıcı kontrol edip kaydeder
+    D.kirli.satirlar = D.notAktar.map((n) => ({ ...bosNot(), ad: n.ad, tur: "IZIN", deger: n.oneri, aciklama: `Vardiya listesinde: ${n.metin}` }));
+    D.notAktar = null;
+  }
   D.kirli.ciz = notGirisCiz;
   $("#n-tarih").onchange = (e) => { D.tarih = e.target.value || D.bugun; notGirisCiz(); notListesi(); };
   notGirisCiz();
@@ -538,6 +542,7 @@ function notGirisCiz() {
     if (n.tur === "IZIN") return `<select ${at}><option value="">İzin türü seçin</option>${D.meta.izin_kategorileri.map((o) => `<option ${o === n.deger ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
     if (n.tur === "VARDIYA") return `<input ${at} value="${esc(n.deger)}" list="dl-vardiya" placeholder="16:00-00:00" autocomplete="off">`;
     if (n.tur === "MEVCUT") return `<input ${at} value="${esc(n.deger)}" list="dl-saat" placeholder="Giriş saati (boşsa vardiya başı)">`;
+    if (n.tur === "GEC") return `<input ${at} value="${esc(n.deger)}" list="dl-saat" placeholder="Geliş saati (kart okuttuysa boş)">`;
     return `<input ${at} disabled placeholder="—">`;
   };
   const sureHucresi = (n, i) => {
@@ -558,7 +563,7 @@ function notGirisCiz() {
         <td><select data-i="${i}" data-a="tur"><option value="">Seçin</option>${NOT_TURLERI.map(([v, a]) => `<option value="${v}" ${v === n.tur ? "selected" : ""}>${a}</option>`).join("")}</select></td>
         <td>${degerHucresi(n, i)}</td>
         <td>${sureHucresi(n, i)}</td>
-        <td><input data-i="${i}" data-a="aciklama" value="${esc(n.aciklama)}" placeholder="${n.tur === "IZIN" ? "Boşsa otomatik yazılır" : "İsteğe bağlı"}"></td>
+        <td><input data-i="${i}" data-a="aciklama" value="${esc(n.aciklama)}" placeholder="${n.tur === "IZIN" ? "Boşsa otomatik yazılır" : n.tur === "GEC" ? "Nedeni (zorunlu), örn. doktor randevusu" : "İsteğe bağlı"}"></td>
         <td><button class="ikon-btn" data-sil="${i}" title="Satırı sil">${IKON.cop}</button></td></tr>
         ${hataliSira.has(i) ? `<tr class="hatali"><td colspan="6" class="satir-hata">${IKON.uyari}${esc(hataliSira.get(i))}</td></tr>` : ""}`).join("")}</tbody>
     </table></div>
@@ -705,11 +710,28 @@ async function genelForm() {
   const kadroAlani = (g) => `<div class="alan tam">${esc(g.ayar)} <span class="ipucu">Narsoft'taki kadro türlerinden devamsızlığa ve personel sayısına dahil edilmeyecek olanları seçin.</span>
     <div class="cip-liste">${kadrolar.map((k) => `<label class="cip"><input type="checkbox" data-kadro="${esc(k)}" ${secili.has(trNorm(k)) ? "checked" : ""}><span>${esc(k)}</span></label>`).join("")}</div>
     <input type="hidden" name="${esc(g.ayar)}"></div>`;
-  kap.innerHTML = `<form id="a-form"><div class="form-izgara">
-    ${D.meta.genel.map((g, i) => g.ayar === KADRO ? kadroAlani(g) : `<label class="alan ${i < 3 ? "tam" : ""}">${esc(g.ayar)} <span class="ipucu">${esc(g.aciklama)}</span>
-      <input name="${esc(g.ayar)}" value="${esc(deger[g.ayar] ?? "")}" placeholder="${esc(g.varsayilan || "")}" ${/Sayısı|Eşiği/.test(g.ayar) ? 'inputmode="numeric"' : ""}></label>`).join("")}
+  // Ay Klasörü / Çıktı Klasörü bağlantısı kaldırılabilir: boş = uygulama klasörü kendisi bulur (Ana Klasör zorunludur)
+  const KALDIRILABILIR = new Set(["Ay Klasörü", "Çıktı Klasörü"]);
+  const alan = (g, i) => {
+    const input = `<input name="${esc(g.ayar)}" value="${esc(deger[g.ayar] ?? "")}" placeholder="${esc(g.varsayilan || "")}" ${/Sayısı|Eşiği/.test(g.ayar) ? 'inputmode="numeric"' : ""}>`;
+    return `<label class="alan ${i < 3 ? "tam" : ""}">${esc(g.ayar)} <span class="ipucu">${esc(g.aciklama)}</span>
+      ${KALDIRILABILIR.has(g.ayar) ? `<span class="klasor-satir">${input}<button type="button" class="btn btn-sade" data-kaldir="${esc(g.ayar)}"
+        title="Bağlı klasörü kaldır; boş bırakılınca uygulama klasörü kendisi bulur">Bağlantıyı kaldır</button></span>` : input}</label>`;
+  };
+  kap.innerHTML = `<form id="a-form">
+    ${String(deger["Ay Klasörü"] || "").trim() ? `<div class="uyari dikkat" id="a-ay-uyari">${IKON.uyari}<div><b>Ay klasörü sabitlenmiş:</b> ${esc(deger["Ay Klasörü"])}.
+      Her ayın Narsoft dosyaları bu klasöre gider ve yeni ay klasörü kullanılmaz. Normalde boş olmalı; "Bağlantıyı kaldır" deyip kaydedin.</div></div>` : ""}
+    <div class="form-izgara">
+    ${D.meta.genel.map((g, i) => g.ayar === KADRO ? kadroAlani(g) : alan(g, i)).join("")}
     </div><div id="a-hata" style="margin-top:14px"></div>
     <button class="btn btn-ana" style="margin-top:4px">${IKON.tamam}Kaydet</button></form>`;
+  kap.querySelectorAll("[data-kaldir]").forEach((b) => (b.onclick = () => {
+    const inp = b.parentElement.querySelector("input");
+    if (!inp.value.trim()) return toast(`${b.dataset.kaldir} zaten bağlı değil (otomatik).`);
+    inp.value = "";
+    inp.dispatchEvent(new Event("input"));
+    toast(`${b.dataset.kaldir} bağlantısı kaldırıldı. Geçerli olması için Kaydet'e basın.`);
+  }));
   $("#a-form").onsubmit = async (e) => {
     e.preventDefault();
     const isaretli = [...e.target.querySelectorAll("[data-kadro]:checked")].map((c) => c.dataset.kadro);
@@ -720,6 +742,7 @@ async function genelForm() {
       $("#a-hata").innerHTML = "";
       toast("Ayarlar kaydedildi.");
       adlariYukle();
+      genelForm();  // sabit ay klasörü uyarısı güncellensin
     } catch (h) {
       $("#a-hata").innerHTML = `<div class="uyari hata">${IKON.uyari}<div>${(h.hatalar || [h.hata]).map(esc).join("<br>")}</div></div>`;
     }
@@ -729,6 +752,11 @@ async function genelForm() {
 async function gorevKarti(veri) {
   const kap = $("#a-gorev");
   const g = veri || (await api("/api/gorev"));
+  if (g.tasinabilir) {
+    kap.innerHTML = `<div class="durum-satiri"><span class="isik"></span>Flash'tan çalışıyor: otomatik görev kapalı</div>
+      <p class="aciklama">${esc(g.tasinabilir_mesaj)} Raporu her gün <b>Günlük Rapor</b> sayfasından oluşturabilirsiniz.</p>`;
+    return;
+  }
   kap.innerHTML = `<div class="durum-satiri ${g.var ? "acik" : ""}"><span class="isik"></span>
       ${g.var ? `Kurulu: rapor her gün ${esc(g.saat)}'da otomatik oluşturulur` : "Otomatik görev kurulu değil"}</div>
     <div class="kontrol"><label class="alan">Her gün şu saatte<input type="time" id="g-saat" value="${esc(g.saat)}" step="300"></label>
@@ -819,6 +847,9 @@ function panoCiz() {
   $("#p-icerik").innerHTML = `
     ${v.gun !== v.istenen ? `<div class="uyari dikkat">${IKON.bilgi}<div>${esc(v.istenen)} tarihli Narsoft verisi yok; en yakın gün <b>${esc(v.gun)} ${esc(v.gun_adi)}</b> gösteriliyor. <a href="#dosyalar">Bugünün dosyasını yükle →</a></div></div>` : ""}
     ${eksik.length ? `<div class="uyari dikkat">${IKON.uyari}<div>${eksik.map((d) => `<b>${esc(d.etiket)}</b>`).join(", ")} yüklenmedi. <a href="#dosyalar">Dosyalar sayfasından yükleyin →</a></div></div>` : ""}
+    ${(v.plan_notlari || []).length ? `<div class="uyari dikkat" id="p-plan-notu">${IKON.uyari}<div><b>Vardiya listesinde izin/rapor yazan ${v.plan_notlari.length} kişinin Narsoft'ta kodu yok</b>, puantaja göre değerlendirildi:
+      ${v.plan_notlari.map((n) => `${esc(n.ad)} (“${esc(n.metin)}”)`).join(", ")}. Doğruysa Günün Notları'na aktarıp kaydedin.
+      <button class="btn btn-ikincil" id="p-plan-aktar" style="margin-left:8px">Günün Notları'na aktar</button></div></div>` : ""}
     <div class="pkpiler">
       ${kutu("koyu", "Toplam personel", v.toplam, `Kadrolu <b>${v.kadrolu}</b> · Mevsimlik <b>${v.mevsimlik}</b>`, IKON.kisiler)}
       ${kutu("acik", "Mevsimlik personel", v.mevsimlik, `Toplamın <b>%${v.toplam ? Math.round((v.mevsimlik / v.toplam) * 100) : 0}</b>'i`, IKON.yaprak)}
@@ -894,6 +925,8 @@ function panoCiz() {
       toast(b.dataset.dahil === "EVET" ? "Excel'de var olarak işaretlendi, tekrar düşülmeyecek." : "Bakiyeden düşülecek."); await panoYukle(); }
     catch (e) { toast(e.hata || "Kaydedilemedi.", true); }
   }));
+  const planAktar = $("#p-plan-aktar");
+  if (planAktar) planAktar.onclick = () => { D.notAktar = v.plan_notlari; D.tarih = v.iso || D.tarih; location.hash = "#notlar"; };
   $("#p-pbi-indir").onclick = () => powerBiGorseli(v, "indir");
   $("#p-pbi-kopyala").onclick = () => powerBiGorseli(v, "kopyala");
 }
@@ -1031,7 +1064,7 @@ function personelCiz(kaydir) {
       </div></div>
     <div class="izin-detay">${tablo(["Ad Soyad", "Departman", "Vardiya", "Giriş", "Çıkış", "Durum", "Açıklama"], liste.map((k) => `<tr>
       <td><b>${esc(k.ad)}</b></td><td>${esc(k.departman)}</td><td>${esc(k.vardiya)}</td>
-      <td class="sayi">${esc(k.giris)}${k.gecikme >= (v.gec_esik || 15) ? ` <span class="rozet r-devamsiz">+${k.gecikme} dk</span>` : ""}</td>
+      <td class="sayi">${esc(k.giris)}${k.gecikme >= (v.gec_esik || 15) && k.gecikme <= 300 ? ` <span class="rozet r-devamsiz">+${k.gecikme} dk</span>` : ""}</td>
       <td class="sayi">${esc(k.cikis)}</td><td>${rozet(k)}</td><td class="aciklama">${k.aciklama && k.aciklama !== "-" ? esc(k.aciklama) : ""}</td></tr>`), "Bu süzgeçle kişi yok.")}</div>`;
   kap.querySelectorAll("[data-s]").forEach((b) => (b.onclick = () => { P.lsekme = b.dataset.s; personelCiz(); }));
   kap.querySelectorAll("input[name=p-var]").forEach((r) => (r.onchange = () => { P.lvardiya = r.value || null; personelCiz(); }));
@@ -1465,10 +1498,23 @@ function dosyalariCiz(liste) {
       <div class="dk-ust"><div class="dosya-ikon">${IKON.excel}</div><div><b>${esc(d.etiket)}</b><span class="siklik">${DOSYA_SIRASI[d.tur]}</span></div>
         <span class="dk-durum">${d.ad ? `${IKON.tamam}Hazır` : `${IKON.uyari}Eksik`}</span></div>
       <p class="aciklama">${esc(d.aciklama)}</p>
-      ${d.ad ? `<div class="dk-dosya"><b>${esc(d.ad)}</b><span>${esc(d.klasor)} · ${esc(d.tarih)}${d.ozet ? ` · ${esc(d.ozet)}` : ""}</span></div>`
+      ${d.ad ? `<div class="dk-dosya"><b>${esc(d.ad)}</b><span>${esc(d.klasor)} · ${esc(d.tarih)}${d.ozet ? ` · ${esc(d.ozet)}` : ""}</span>
+          <button type="button" class="btn btn-sade dk-kaldir" data-kaldir-tur="${d.tur}" title="Bu dosyayı karttan kaldır (silinmez, eski klasörüne taşınır)">${IKON.cop}Kaldır</button></div>`
         : `<div class="dk-dosya hata"><span>${esc(d.hata || "Dosya bulunamadı.")}</span></div>`}
       <div class="dk-birak">${IKON.indir}<span>${d.ad ? "Yenisini" : "Dosyayı"} sürükleyip bırakın veya tıklayıp seçin</span></div>
     </label>`).join("");
+  document.querySelectorAll("[data-kaldir-tur]").forEach((b) => (b.onclick = async (e) => {
+    e.preventDefault(); e.stopPropagation();  // kart bir <label>: tıklama dosya seçiciyi açmasın
+    const kart = b.closest(".dosya-kart");
+    if (!(await onayla("Dosya karttan kaldırılsın mı?", `"${kart.dataset.ad}" silinmeyecek; aynı klasördeki "eski" klasörüne taşınacak ve uygulama artık bu dosyayı kullanmayacak. Gerekirse yenisini yükleyebilir ya da eski klasöründen geri alabilirsiniz.`, "Kaldır", true))) return;
+    try {
+      const y = await api("/api/dosya-kaldir", { tur: b.dataset.kaldirTur, gun: F.tarih });
+      toast(`${y.kaldirilan} kaldırıldı, 'eski' klasörüne taşındı.`);
+      dosyalariCiz(y.dosyalar);
+      yedekleriYukle();
+      adlariYukle();
+    } catch (h) { toast(h.hata || "Kaldırılamadı.", true); }
+  }));
   document.querySelectorAll(".dosya-kart").forEach((kart) => {
     const input = kart.querySelector("input");
     input.onchange = () => { if (input.files[0]) dosyaGonder(kart, input.files[0]); input.value = ""; };

@@ -79,7 +79,7 @@ def _sonuc(s, rapor_yolu):
         "devamsizlar": [_kisi(k) for k in s.devamsizlar], "gec_girenler": [_kisi(k) for k in s.gec_girenler],
         "izinliler": [_kisi(k) for k in s.izinliler], "kisiler": [_kisi(k) for k in s.kisiler],
         "departmanlar": sorted(({"ad": a, **c} for a, c in departmanlar.items()), key=lambda d: -d["toplam"]),
-        "notlar": s.notlar, "rapor_yolu": str(rapor_yolu), "rapor_adi": rapor_yolu.name,
+        "notlar": s.notlar, "plan_notlari": s.plan_notu_kontrol, "rapor_yolu": str(rapor_yolu), "rapor_adi": rapor_yolu.name,
         "kadro": [{"grup": g, "kadrolu": k, "mevsimlik": m} for g, k, m in s.kadro_ozeti],
         "izin_kaynagi": s.izin_kaynagi.name if s.izin_kaynagi else None,
         "izin_departman": [{"departman": d, "kisi": n, "toplam": t, "kullanilan": ku, "kalan": ka, "eksi": e}
@@ -215,7 +215,8 @@ def post_not_sil(g):
 
 def get_gorev(_):
     return {"var": uygulama.gorev_var_mi(), "saat": uygulama.ayar_oku().get("gorev_saati", "09:30"),
-            "gunluk": uygulama.son_gunluk_satirlari(8)}
+            "gunluk": uygulama.son_gunluk_satirlari(8),
+            "tasinabilir": uygulama.TASINABILIR, "tasinabilir_mesaj": uygulama.TASINABILIR_GOREV}
 
 
 def post_ayarlar_dosyasi(g):
@@ -614,6 +615,7 @@ def get_pano(q):
                       for t in s.trend],
             "grup_durum": s.grup_durum, "iceride": s.iceride, "devamsiz": len(s.devamsizlar),
             "izinli": len(s.izinliler), "henuz": sum(k.durum == HENUZ for k in s.kisiler), "saat": f"{s.rapor_ani:%H:%M}",
+            "plan_notlari": s.plan_notu_kontrol,
             "devamsizlar": [_kisi(k) for k in s.devamsizlar], "gec_girenler": [_kisi(k) for k in s.gec_girenler],
             "izinliler": [_kisi(k) for k in s.izinliler], "gec_esik": s.gec_esik,
             "kisiler": [_kisi(k) for k in s.kisiler],
@@ -710,6 +712,17 @@ def post_yedek_bosalt(g):
     return {**sonuc, **get_yedekler(None)}
 
 
+def post_dosya_kaldir(g):
+    """{tur, gun}. Kartta bağlı dosyayı 'eski' klasörüne taşır (silmez)."""
+    ayarlar = ay.yukle(_gerekli_yol())
+    gun = _gun(g.get("gun"))
+    try:
+        ad = dosyalar.kaldir(ayarlar, g.get("tur"), gun)
+    except dosyalar.DosyaHatasi as e:
+        raise Hata(422, {"hata": str(e)})
+    return {"kaldirilan": ad, "dosyalar": dosyalar.durum(ayarlar, gun)}
+
+
 def get_dosyalar(q):
     return dosyalar.durum(ay.yukle(_gerekli_yol()), _gun(q.get("gun")))
 
@@ -746,7 +759,7 @@ POST = {"/api/ayarlar-dosyasi": post_ayarlar_dosyasi, "/api/rapor": post_rapor, 
         "/api/sgk-kaydet": post_sgk_kaydet, "/api/sgk-sil": post_sgk_sil,
         "/api/izin-hareket-toplu": post_izin_hareket_toplu, "/api/izin-hareket-dahil": post_izin_hareket_dahil,
         "/api/cikis-toplu": post_cikis_toplu, "/api/sgk-toplu": post_sgk_toplu,
-        "/api/yedek-bosalt": post_yedek_bosalt}
+        "/api/yedek-bosalt": post_yedek_bosalt, "/api/dosya-kaldir": post_dosya_kaldir}
 
 
 # ----------------------------------------------------------------- HTTP
