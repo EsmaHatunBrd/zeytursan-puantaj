@@ -167,7 +167,7 @@ class RaporTestleri(unittest.TestCase):
             onceki = [f"{g['gun']:%d.%m} Önceki Gün" for g in self.sonuc.kesin_gunler]
             self.assertTrue(onceki)  # sentetik Narsoft önceki günleri de içerir
             self.assertEqual(wb.sheetnames, ["Yönetici Özeti", "Departman Çalışan Sayıları", "Günlük Giriş Puantajı",
-                                             "Devamsız ve Geç Giriş", "Raporlu-İzinli Personel", *onceki, "Kadro Dağılımı",
+                                             "Raporlu-İzinli Personel", *onceki, "Kadro Dağılımı",
                                              "Yıllık İzin Bakiyeleri", "24.10 Cumartesi Mesaisi"])
             self.assertTrue(str(wb[onceki[0]]["A3"].value).startswith("Devamsız / İzinli"))
             self.assertEqual(len(wb["Kadro Dağılımı"]._charts), 2)  # çubuk + halka
@@ -205,7 +205,8 @@ class IzinBakiyesiTestleri(unittest.TestCase):
 
     def test_ozet_grubu(self):
         a = ay.Ayarlar()
-        self.assertEqual(a.ozet_grubu("Etiket"), "Üretim & Etiketleme")
+        self.assertEqual(a.ozet_grubu("Etiket"), "Etiket")      # Üretim ve Etiket ayrı (10.12.2026)
+        self.assertEqual(a.ozet_grubu("Üretim"), "Üretim")
         self.assertEqual(a.ozet_grubu("Üretim Mekanik"), "Bakım & Teknik")
         self.assertEqual(a.ozet_grubu("ÜR-GE"), "Ar-Ge & Ür-Ge")
         self.assertEqual(a.ozet_grubu("Muhasebe"), "Genel Yönetim")
@@ -1056,6 +1057,104 @@ class DepartmanBirlestirmeTestleri(unittest.TestCase):
         ozet = {norm(h): o for h, _, o in ay.VARSAYILAN_GRUPLAMA}
         self.assertEqual((ozet[norm("Kalite")], ozet[norm("Proses-Üretim")]), ("Proses & Kalite", "Proses & Kalite"))
         self.assertEqual((ozet[norm("Ar-Ge")], ozet[norm("Ür-Ge")]), ("Ar-Ge & Ür-Ge", "Ar-Ge & Ür-Ge"))   # ayrı kalır
+
+
+class YeniGirisTestleri(unittest.TestCase):
+    """Günün Notları > Yeni işe giriş: listeye girene kadar giriş tarihinden itibaren personel sayısına eklenir."""
+
+    def test_not_yeni_girisler_sekmesine_yazilir(self):
+        ekler, hatalar = ay.notlari_cevir(T, [
+            {"ad": "Yeni Deneme", "tur": "YENI", "deger": "Mevsimlik", "departman": "Üretim", "vardiya": "08:00-16:00"}])
+        self.assertEqual(hatalar, [])
+        self.assertEqual(ekler, {"Yeni Girişler": [["Yeni Deneme", "Mevsimlik", "Üretim", "08:00-16:00", "26.10.2026", ""]]})
+        self.assertEqual(ay.dogrula("Yeni Girişler", ekler["Yeni Girişler"]), [])
+        gunluk = ay.gunun_notlari(ekler, T)
+        self.assertEqual([(n["ne"], n["deger"]) for n in gunluk], [("Yeni işe giriş", "Mevsimlik · Üretim · 08:00-16:00")])
+        self.assertEqual(ay.gunun_notlari(ekler, date(2026, 10, 27)), [])   # yalnızca giriş günü listelenir
+
+    def test_eksik_bilgi_hatasi(self):
+        _, hatalar = ay.notlari_cevir(T, [
+            {"ad": "A", "tur": "YENI", "deger": "", "departman": "Üretim"},
+            {"ad": "B", "tur": "YENI", "deger": "Kadrolu", "departman": ""},
+            {"ad": "C", "tur": "YENI", "deger": "Kadrolu", "departman": "Bakım", "vardiya": "sabah"}])
+        self.assertEqual([i for i, _ in hatalar], [0, 1, 2])
+        self.assertTrue(ay.dogrula("Yeni Girişler", [["X", "Stajyer", "Üretim", "", "26.10.2026", ""]]))
+
+    def test_giris_tarihinden_itibaren_sayilir_cift_sayilmaz(self):
+        an = datetime(2026, 10, 26, 10, 0)
+        temel = motor.hesapla(ay.yukle(AYARLAR), T, an)
+        listede = next(k["ad"] for k in temel.kadro_kisileri[next(iter(temel.kadro_kisileri))] if k["tur"] == "Kadrolu")
+        a = ay.yukle(AYARLAR)
+        a.yeni_girisler = {
+            norm("Yeni Kadrolu Deneme"): {"ad": "Yeni Kadrolu Deneme", "tur": "KADROLU", "departman": "Muhasebe", "vardiya": None, "bas": T},
+            norm("Gelecek Mevsimlik"): {"ad": "Gelecek Mevsimlik", "tur": "MEVSIMLIK", "departman": "Üretim", "vardiya": None,
+                                        "bas": date(2026, 10, 27)},
+            norm(listede): {"ad": listede, "tur": "MEVSIMLIK", "departman": "Üretim", "vardiya": None, "bas": T},
+        }
+        s = motor.hesapla(a, T, an)
+        self.assertEqual((s.kadrolu, s.mevsimlik), (temel.kadrolu + 1, temel.mevsimlik))   # yalnızca yeni kadrolu
+        self.assertEqual(sum(k for _, k, _ in s.kadro_ozeti), s.kadrolu)
+        self.assertTrue(any("Bugün işe başlayanlar" in n and "Yeni Kadrolu Deneme" in n for n in s.notlar))
+        self.assertFalse(any("Gelecek Mevsimlik" in n for n in s.notlar))
+        # kaynak listeler (okuyucu önbelleği) değişmemeli: ayarsız hesap yine aynı sayıyı verir
+        self.assertEqual(motor.hesapla(ay.yukle(AYARLAR), T, an).kadrolu, temel.kadrolu)
+
+
+class AyriDevamsizSayfasiTestleri(unittest.TestCase):
+    """İK isteği (10.12.2026): devamsız ve geç girenler Yönetici Özeti'nde; ayrı sayfa yalnızca ayarla açılır."""
+
+    def test_ayar(self):
+        self.assertFalse(ay.Ayarlar().ayri_devamsiz_sayfasi())
+        self.assertFalse(ay.Ayarlar(genel={"Ayrı Devamsız ve Geç Giriş Sayfası": "Hayır"}).ayri_devamsiz_sayfasi())
+        self.assertTrue(ay.Ayarlar(genel={"Ayrı Devamsız ve Geç Giriş Sayfası": "evet"}).ayri_devamsiz_sayfasi())
+
+    def test_sayfa_yalnizca_istenirse_eklenir_ozet_listeleri_korunur(self):
+        s = motor.hesapla(ay.yukle(AYARLAR), T, datetime(2026, 10, 26, 10, 0))
+        self.assertTrue(s.devamsizlar and s.gec_girenler)
+        with tempfile.TemporaryDirectory() as d:
+            wb = openpyxl.load_workbook(rapor.yaz(s, d))
+            self.assertNotIn("Devamsız ve Geç Giriş", wb.sheetnames)
+            ozet = [str(h.value) for satir in wb["Yönetici Özeti"].iter_rows() for h in satir if h.value is not None]
+            for k in s.devamsizlar + s.gec_girenler:       # bilgi kaybı yok: herkes özette ad ad
+                self.assertIn(k.ad, ozet)
+            self.assertTrue(any(m.startswith("GEÇ GİRİŞ") for m in ozet))
+            wb = openpyxl.load_workbook(rapor.yaz(s, d, uzerine_yaz=True, ayri_devamsiz=True))
+            self.assertIn("Devamsız ve Geç Giriş", wb.sheetnames)
+
+
+class KadroGruplariTestleri(unittest.TestCase):
+    """Kadro Grupları ekranı: kullanıcı departmanları istediği gibi birleştirir / ayırır."""
+    RAPOR = staticmethod(lambda ham: f"R-{ham}")
+
+    def test_birlestirme_satiri_ekler_ve_ayarlardan_okunur(self):
+        satirlar = ay.ozet_atamalarini_uygula([], [("Etiket", "Üretim"), ("Muhasebe", "Finans")], self.RAPOR)
+        self.assertEqual(satirlar, [["Etiket", "R-Etiket", "Üretim"], ["Muhasebe", "R-Muhasebe", "Finans"]])
+        self.assertEqual(ay.ozet_secimleri(satirlar), {norm("Etiket"): "Üretim", norm("Muhasebe"): "Finans"})
+        with tempfile.TemporaryDirectory() as d:
+            yol = Path(d) / "a.xlsx"
+            ay.sablon_olustur(yol)
+            veriler = ay.satirlari_oku(yol)
+            veriler["Departman Gruplama"] = ay.ozet_atamalarini_uygula(
+                veriler["Departman Gruplama"], [("Etiket", "Üretim"), ("Kalite", "Kalite")], self.RAPOR)
+            ay.satirlari_kaydet(yol, veriler)
+            a = ay.yukle(yol)
+            self.assertEqual(a.ozet_grubu("ETİKET"), "Üretim")
+            self.assertEqual(a.ozet_grubu("Kalite"), "Kalite")              # Proses'ten ayrıldı
+            self.assertEqual(a.ozet_grubu("Proses"), "Proses & Kalite")     # dokunulmayan aynı kalır
+            self.assertEqual(motor._grupla(a, "Etiket"), "Etiket")          # günlük rapor grubu değişmez
+
+    def test_varsayilana_donus_secimi_siler(self):
+        satirlar = [["Etiket", "Etiket", "Üretim"], ["Kalite", "Proses & Kalite", "Kalite"]]
+        sonuc = ay.ozet_atamalarini_uygula(satirlar, [("etiket", ""), ("Kalite", "Proses & Kalite")], self.RAPOR)
+        self.assertEqual([s[2] for s in sonuc], ["", ""])
+        self.assertEqual(ay.ozet_secimleri(sonuc), {})
+        self.assertEqual(len(sonuc), 2)                                      # yeni satır eklenmez
+
+    def test_yeni_sablonda_ozet_grubu_bos(self):
+        with tempfile.TemporaryDirectory() as d:
+            yol = Path(d) / "a.xlsx"
+            ay.sablon_olustur(yol)
+            self.assertEqual(ay.ozet_secimleri(ay.satirlari_oku(yol)["Departman Gruplama"]), {})
 
 
 class PuantajEsasTestleri(unittest.TestCase):

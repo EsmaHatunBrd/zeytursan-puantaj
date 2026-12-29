@@ -70,7 +70,7 @@ const trNorm = (s) => String(s || "").toLocaleUpperCase("tr-TR").replace(/[İI]/
 function kirliMi() { return D.kirli && JSON.stringify(D.kirli.satirlar) !== D.kirli.ilk; }
 
 // ------------------------------------------------------------------ yönlendirme
-const SAYFALAR = { rapor: raporSayfasi, pano: panoSayfasi, dosyalar: dosyalarSayfasi, notlar: notlarSayfasi, duzeltmeler: notlarSayfasi /* eski bağlantı */, istisnalar: istisnaSayfasi, ayarlar: ayarSayfasi,
+const SAYFALAR = { rapor: raporSayfasi, pano: panoSayfasi, dosyalar: dosyalarSayfasi, notlar: notlarSayfasi, duzeltmeler: notlarSayfasi /* eski bağlantı */, istisnalar: istisnaSayfasi, kadro: kadroGruplariSayfasi, ayarlar: ayarSayfasi,
   cikislar: cikisSayfasi, sgk: sgkSayfasi };
 let oncekiHash = location.hash;
 
@@ -496,10 +496,10 @@ function kaydetCubugu() {
 // ------------------------------------------------------------------ GÜNÜN NOTLARI
 // Tek satırlık not (kim, ne oldu, ne kadar süre). Sunucu notu doğru sekmeye yazar: sadece bugün -> Günlük Düzeltmeler,
 // bu hafta / tarih aralığı -> Vardiya İstisnaları veya İzin-Rapor Kayıtları (bkz. ayarlar.notlari_cevir).
-const NOT_TURLERI = [["VARDIYA", "Vardiya değişti"], ["IZIN", "İzinli / raporlu"], ["GEC", "Geç geldi"], ["MEVCUT", "Kart okutmadan içeride"], ["AYRILDI", "İşten ayrıldı"]];
+const NOT_TURLERI = [["VARDIYA", "Vardiya değişti"], ["IZIN", "İzinli / raporlu"], ["GEC", "Geç geldi"], ["MEVCUT", "Kart okutmadan içeride"], ["AYRILDI", "İşten ayrıldı"], ["YENI", "Yeni işe giriş"]];
 const VARSAYILAN_SURE = { VARDIYA: "hafta", IZIN: "bugun" };
-const bosNot = () => ({ ad: "", tur: "", deger: "", sure: "bugun", bas: "", bit: "", aciklama: "" });
-const doluNot = (n) => [n.ad, n.tur, n.deger, n.aciklama].some((v) => String(v || "").trim());
+const bosNot = () => ({ ad: "", tur: "", deger: "", sure: "bugun", bas: "", bit: "", aciklama: "", departman: "", vardiya: "" });
+const doluNot = (n) => [n.ad, n.tur, n.deger, n.aciklama, n.departman].some((v) => String(v || "").trim());
 
 function haftaSonuTr(iso) {
   const g = new Date(iso + "T00:00");
@@ -543,9 +543,13 @@ function notGirisCiz() {
     if (n.tur === "VARDIYA") return `<input ${at} value="${esc(n.deger)}" list="dl-vardiya" placeholder="16:00-00:00" autocomplete="off">`;
     if (n.tur === "MEVCUT") return `<input ${at} value="${esc(n.deger)}" list="dl-saat" placeholder="Giriş saati (boşsa vardiya başı)">`;
     if (n.tur === "GEC") return `<input ${at} value="${esc(n.deger)}" list="dl-saat" placeholder="Geliş saati (kart okuttuysa boş)">`;
+    if (n.tur === "YENI") return `<select ${at}><option value="">Kadrolu / Mevsimlik</option>${["Kadrolu", "Mevsimlik"].map((o) => `<option ${o === n.deger ? "selected" : ""}>${o}</option>`).join("")}</select>
+      <div class="aralik"><input data-i="${i}" data-a="departman" value="${esc(n.departman)}" list="dl-departman" placeholder="Departman (zorunlu)" autocomplete="off"></div>`;
     return `<input ${at} disabled placeholder="—">`;
   };
   const sureHucresi = (n, i) => {
+    if (n.tur === "YENI") return `<span class="aciklama" style="padding-left:10px">Bu tarihten itibaren (kalıcı)</span>
+      <div class="aralik"><input data-i="${i}" data-a="vardiya" value="${esc(n.vardiya)}" list="dl-vardiya" placeholder="Vardiya (boşsa plandan)" autocomplete="off"></div>`;
     if (!VARSAYILAN_SURE[n.tur]) return `<span class="aciklama" style="padding-left:10px">Sadece bugün</span>`;
     const sec = [["bugun", "Sadece bugün"], ["hafta", `Bu hafta (${haftaSonuTr(D.tarih)}'e kadar)`], ["aralik", "Tarih aralığı"]];
     return `<select data-i="${i}" data-a="sure">${sec.map(([v, a]) => `<option value="${v}" ${v === n.sure ? "selected" : ""}>${a}</option>`).join("")}</select>
@@ -574,6 +578,7 @@ function notGirisCiz() {
       (Ad Soyad · Ne oldu · Değer · Bitiş · Açıklama). Notlar yukarıdaki tabloya dolar, kontrol edip kaydedin.</label>
       <textarea id="n-yapistir" rows="2" placeholder="Ctrl+V"></textarea></div></div>
     <datalist id="dl-vardiya"><option value="08:00-16:00"><option value="16:00-00:00"><option value="00:00-08:00"><option value="08:00-18:00"><option value="09:00-17:00"></datalist>
+    <datalist id="dl-departman">${(D.departmanlar || []).map((d) => `<option value="${esc(d)}">`).join("")}</datalist>
     <datalist id="dl-saat"><option value="07:30"><option value="08:00"><option value="08:30"><option value="09:00"></datalist>`;
 
   const satirEkle = () => {
@@ -627,6 +632,11 @@ async function notListesi(veri) {
   if (!kap) return;
   try { veri ??= await api(`/api/notlar?gun=${D.tarih}`); }
   catch (e) { kap.innerHTML = `<div class="uyari hata">${IKON.uyari}<div>${esc(e.hata)}</div></div>`; return; }
+  if (veri.departmanlar) {   // Yeni işe giriş satırındaki Departman önerileri
+    D.departmanlar = veri.departmanlar;
+    const dl = $("#dl-departman");
+    if (dl) dl.innerHTML = D.departmanlar.map((d) => `<option value="${esc(d)}">`).join("");
+  }
   const sure = (n) => (n.bas && n.bas === n.bit ? `Sadece ${n.bas}` : `${n.bas || "…"} – ${n.bit || "süresiz"}`);
   kap.innerHTML = `<div class="kart">${tablo(["Ad Soyad", "Ne oldu?", "Değer", "Geçerlilik", "Açıklama", ""],
     veri.notlar.map((n, i) => `<tr><td><b>${esc(n.ad)}</b></td><td>${esc(n.ne)}</td><td>${n.ne === "İzinli / raporlu" ? `<span class="rozet r-izin">${esc(n.deger)}</span>` : esc(n.deger || "—")}</td>
@@ -668,6 +678,164 @@ async function istisnaSayfasi() {
   };
   haplar();
   tabloEditoru($("#t-kap"), D.istisna, { sonra: haplar });
+}
+
+// ------------------------------------------------------------------ KADRO GRUPLARI
+// Kadro Dağılımı'ndaki özet grupları kullanıcı belirler. Her grup bir kart, içindeki departmanlar etiket:
+// etiketi başka karta sürükleyince birleşir, "Yeni grup" kartına bırakınca ayrılır.
+// Seçimler ayarlar dosyasındaki "Departman Gruplama > Özet Grubu" sütununa yazılır (sunucu: /api/kadro-gruplari).
+function adSor(baslik, metin, deger = "") {
+  return new Promise((coz) => {
+    const p = document.createElement("div");
+    p.className = "perde";
+    p.innerHTML = `<div class="pencere" role="dialog" aria-modal="true"><h3>${esc(baslik)}</h3><div class="aciklama">${esc(metin)}</div>
+      <input id="ad-sor" value="${esc(deger)}" style="width:100%;margin-top:14px" autocomplete="off">
+      <div class="eylemler"><button class="btn btn-ikincil" data-c="0">Vazgeç</button><button class="btn btn-ana" data-c="1">Tamam</button></div></div>`;
+    const bitir = (tamam) => { const v = $("#ad-sor", p).value.replace(/\s+/g, " ").trim(); p.remove(); coz(tamam && v ? v : null); };
+    p.addEventListener("click", (e) => {
+      const c = e.target.closest("[data-c]")?.dataset.c ?? (e.target === p ? "0" : null);
+      if (c !== null) bitir(c === "1");
+    });
+    p.addEventListener("keydown", (e) => { if (e.key === "Enter") bitir(true); if (e.key === "Escape") bitir(false); });
+    document.body.append(p);
+    const i = $("#ad-sor", p); i.focus(); i.select();
+  });
+}
+
+async function kadroGruplariSayfasi() {
+  $("#sayfa").innerHTML = `
+    <div class="baslik"><div><div class="ust-etiket">Kadro Grupları</div><h1>Kadro dağılımı grupları</h1>
+      <p>Departmanı <b>başka bir grubun kartına sürükleyin</b>, birleşsin. <b>“Yeni grup”</b> kartına bırakın, ayrı gösterilsin.
+      Sürüklemek yerine departmanın yanındaki <b>▾</b> düğmesini de kullanabilirsiniz.</p></div>
+      <button class="btn btn-ikincil" id="kg-sifirla">${IKON.yenile}Tümünü varsayılana döndür</button></div>
+    <div class="kg-ust" id="kg-ust"></div>
+    <div class="kg-kartlar" id="kg-kartlar"><div class="iskelet" style="height:180px"></div><div class="iskelet" style="height:180px"></div><div class="iskelet" style="height:180px"></div></div>
+    <p class="aciklama" style="margin-top:18px">Yalnızca Kadro Dağılımı ve İK Panosu etkilenir; günlük rapordaki departman tabloları değişmez.</p>`;
+  let veri;
+  try { veri = await api(`/api/kadro-gruplari?gun=${D.tarih}`); }
+  catch (e) { $("#kg-kartlar").innerHTML = `<div class="uyari hata">${IKON.uyari}<div>${esc(e.hata)}</div></div>`; return; }
+
+  const grupOf = (i) => D.kirli.satirlar[i] || veri.departmanlar[i].varsayilan;
+  const kur = (v) => {
+    veri = v;
+    const gruplar = v.departmanlar.map((d) => d.grup);
+    D.kirli = { sekme: "Kadro Grupları", satirlar: gruplar, ilk: JSON.stringify(gruplar), hatalar: [], ciz, ozelKaydet: kaydet };
+    ciz(); kaydetCubugu();
+  };
+  const kaydet = async () => {
+    const k = D.kirli, ilk = JSON.parse(k.ilk);
+    const atamalar = veri.departmanlar.map((d, i) => ({ departman: d.departman, grup: k.satirlar[i] }))
+      .filter((a, i) => a.departman && a.grup !== ilk[i]);
+    try { kur(await api("/api/kadro-gruplari", { gun: D.tarih, atamalar })); toast("Kadro grupları kaydedildi."); }
+    catch (e) { toast(e.hata, true); kaydetCubugu(); }
+  };
+  const tasi = (i, grup) => { D.kirli.satirlar[i] = grup; ciz(); kaydetCubugu(); };
+
+  function ciz() {
+    menuKapat();
+    const ozet = new Map();
+    veri.departmanlar.forEach((d, i) => {
+      const g = grupOf(i), o = ozet.get(g) || { kadrolu: 0, mevsimlik: 0, deps: [] };
+      o.kadrolu += d.kadrolu; o.mevsimlik += d.mevsimlik; o.deps.push(i);
+      ozet.set(g, o);
+    });
+    const gruplar = [...ozet].sort((a, b) => b[1].kadrolu - a[1].kadrolu || b[1].mevsimlik - a[1].mevsimlik || a[0].localeCompare(b[0], "tr"));
+    const top = gruplar.reduce((t, [, o]) => t + o.kadrolu + o.mevsimlik, 0);
+    const elle = veri.departmanlar.filter((d, i) => d.duzenlenebilir && trNorm(grupOf(i)) !== trNorm(d.varsayilan)).length;
+    $("#kg-ust").innerHTML = `<span><b>${gruplar.length}</b> grup</span><span><b>${top}</b> kişi</span>
+      <span>${elle ? `<b>${elle}</b> departman elle taşındı` : "Tümü varsayılan gruplarında"}</span>
+      <span class="aciklama">${esc(veri.gun)} verisine göre</span>`;
+    const etiket = (i) => {
+      const d = veri.departmanlar[i], tasindi = d.duzenlenebilir && trNorm(grupOf(i)) !== trNorm(d.varsayilan);
+      return `<span class="kg-dep ${tasindi ? "tasindi" : ""} ${d.duzenlenebilir ? "" : "sabit"}" ${d.duzenlenebilir ? `draggable="true" data-i="${i}"` : ""}
+        title="${d.duzenlenebilir ? (tasindi ? `Varsayılan grubu: ${esc(d.varsayilan)}` : "Başka bir karta sürükleyin") : "Departmanı bilinmeyen kişiler taşınamaz"}">
+        ${d.duzenlenebilir ? '<span class="tutamak">⋮⋮</span>' : ""}<span class="ad">${esc(d.departman || "Departmanı bilinmeyen")}</span>
+        <span class="say">${d.kadrolu + d.mevsimlik}</span>
+        ${d.duzenlenebilir ? `<button class="kg-menu-btn" data-menu="${i}" title="Taşı / ayır">▾</button>` : ""}</span>`;
+    };
+    $("#kg-kartlar").innerHTML = gruplar.map(([g, o]) => `
+      <div class="kart kg-kart" data-grup="${esc(g)}">
+        <div class="kg-kart-bas"><div><h3>${esc(g)}</h3>
+          <div class="aciklama">${o.kadrolu} kadrolu · ${o.mevsimlik} mevsimlik</div></div>
+          <div class="kg-toplam">${o.kadrolu + o.mevsimlik}</div>
+          ${o.deps.some((i) => veri.departmanlar[i].duzenlenebilir) ? `<button class="ikon-btn kg-kalem" data-yenidenadlandir="${esc(g)}" title="Grubun adını değiştir"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg></button>` : ""}
+        </div>
+        <div class="kg-depler">${o.deps.map(etiket).join("")}</div>
+      </div>`).join("") + `
+      <div class="kg-kart kg-yeni" data-yeni="1">${IKON.arti}<b>Yeni grup</b><span class="aciklama">Ayrı göstermek istediğiniz departmanı buraya bırakın</span></div>`;
+  }
+
+  // ---- ▾ menüsü
+  function menuKapat() { $("#kg-menu")?.remove(); }
+  function menuAc(i, btn) {
+    menuKapat();
+    const d = veri.departmanlar[i], simdiki = grupOf(i);
+    const digerler = [...new Set(veri.departmanlar.map((_, j) => grupOf(j)))].filter((g) => g !== simdiki).sort((a, b) => a.localeCompare(b, "tr"));
+    const m = document.createElement("div");
+    m.id = "kg-menu"; m.className = "kg-menu";
+    m.innerHTML = `<div class="kg-menu-bas">${esc(d.departman)}</div>
+      <button data-ayri="1">${IKON.arti}Ayrı grup yap…</button>
+      ${trNorm(simdiki) !== trNorm(d.varsayilan) ? `<button data-varsayilan="1">${IKON.yenile}Varsayılana dön (${esc(d.varsayilan)})</button>` : ""}
+      <div class="kg-menu-ara">Şu gruba taşı</div>
+      ${digerler.map((g) => `<button data-hedef="${esc(g)}">${esc(g)}</button>`).join("")}`;
+    document.body.append(m);
+    const r = btn.getBoundingClientRect();
+    m.style.left = `${Math.min(r.left + window.scrollX, window.scrollX + document.documentElement.clientWidth - m.offsetWidth - 12)}px`;
+    m.style.top = `${r.bottom + window.scrollY + 4}px`;
+    m.onclick = async (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      if (b.dataset.hedef) tasi(i, b.dataset.hedef);
+      else if (b.dataset.varsayilan) tasi(i, d.varsayilan);
+      else if (b.dataset.ayri) { menuKapat(); const ad = await adSor("Ayrı grup", `${d.departman} hangi adla gösterilsin?`, d.departman); if (ad) tasi(i, ad); }
+    };
+  }
+
+  // ---- olaylar (yalnızca bu sayfanın alanında)
+  const alan = $("#kg-kartlar");
+  alan.onclick = async (e) => {
+    const mb = e.target.closest("[data-menu]");
+    if (mb) { e.stopPropagation(); return $("#kg-menu") && $("#kg-menu").dataset.i === mb.dataset.menu ? menuKapat() : (menuAc(+mb.dataset.menu, mb), $("#kg-menu").dataset.i = mb.dataset.menu); }
+    const kb = e.target.closest("[data-yenidenadlandir]");
+    if (kb) {
+      const eski = kb.dataset.yenidenadlandir, yeni = await adSor("Grubun adı", "Bu gruptaki tüm departmanlar yeni adla gösterilir.", eski);
+      if (yeni && yeni !== eski) { veri.departmanlar.forEach((d, i) => { if (d.duzenlenebilir && grupOf(i) === eski) D.kirli.satirlar[i] = yeni; }); ciz(); kaydetCubugu(); }
+    }
+  };
+  document.addEventListener("click", (e) => { if (!e.target.closest("#kg-menu")) menuKapat(); });
+  let surukle = null;
+  alan.ondragstart = (e) => {
+    const t = e.target.closest("[data-i]");
+    if (!t) return;
+    surukle = +t.dataset.i;
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", t.dataset.i);
+    t.classList.add("suruklenen"); alan.classList.add("surukleniyor"); menuKapat();
+  };
+  alan.ondragend = () => { surukle = null; alan.classList.remove("surukleniyor"); alan.querySelectorAll(".suruklenen,.hedef").forEach((x) => x.classList.remove("suruklenen", "hedef")); };
+  alan.ondragover = (e) => {
+    const kart = e.target.closest(".kg-kart");
+    if (surukle === null || !kart || kart.dataset.grup === grupOf(surukle)) return;
+    e.preventDefault(); e.dataTransfer.dropEffect = "move";
+    alan.querySelectorAll(".hedef").forEach((x) => x !== kart && x.classList.remove("hedef"));
+    kart.classList.add("hedef");
+  };
+  alan.ondragleave = (e) => { const kart = e.target.closest(".kg-kart"); if (kart && !kart.contains(e.relatedTarget)) kart.classList.remove("hedef"); };
+  alan.ondrop = async (e) => {
+    const kart = e.target.closest(".kg-kart"), i = surukle;
+    if (i === null || !kart) return;
+    e.preventDefault();
+    if (kart.dataset.yeni) {
+      const d = veri.departmanlar[i], ad = await adSor("Yeni grup", `${d.departman} hangi adla ayrı gösterilsin?`, d.departman);
+      if (ad) tasi(i, ad); else ciz();
+    } else tasi(i, kart.dataset.grup);
+  };
+  $("#kg-sifirla").onclick = async () => {
+    if (!veri || !(await onayla("Tümü varsayılana dönsün mü?", "Elle yapılan tüm birleştirme ve ayırmalar kaldırılır. Kaydet'e basana kadar dosyaya yazılmaz.", "Varsayılana döndür"))) return;
+    veri.departmanlar.forEach((d, i) => { if (d.duzenlenebilir) D.kirli.satirlar[i] = d.varsayilan; });
+    ciz(); kaydetCubugu();
+  };
+  kur(veri);
 }
 
 // ------------------------------------------------------------------ AYARLAR

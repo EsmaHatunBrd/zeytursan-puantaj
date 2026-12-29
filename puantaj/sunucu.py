@@ -29,7 +29,7 @@ DOSYALAR = Path(__file__).resolve().parent / "arayuz_dosyalari"
 YAZMA_KILIDI = threading.Lock()  # tüm POST (kayıt) istekleri sırayla çalışır
 PROJE = Path(__file__).resolve().parent.parent
 ISTISNA_SEKMELERI = ["Vardiya İstisnaları", "İzin-Rapor Kayıtları", "Lise Stajyerleri",
-                     "Sabit Departman", "Ek Mevsimlik", "Departman Gruplama", "Resmi Tatiller"]
+                     "Sabit Departman", "Ek Mevsimlik", "Yeni Girişler", "Departman Gruplama", "Resmi Tatiller"]
 
 
 class Durum:
@@ -165,8 +165,12 @@ def get_tablo(q):
 
 def get_notlar(q):
     gun = _gun(q.get("gun"))
-    return {"notlar": ay.gunun_notlari(ay.satirlari_oku(_gerekli_yol()), gun),
-            "hafta_sonu": f"{ay.hafta_sonu(gun):%d.%m.%Y}"}
+    veriler = ay.satirlari_oku(_gerekli_yol())
+    # Yeni işe giriş notundaki Departman kutusunun önerileri (Departman Gruplama'daki ham adlar)
+    departmanlar = {norm(h): h for h, _, _ in ay.VARSAYILAN_GRUPLAMA}
+    departmanlar.update({norm(r[0]): r[0] for r in veriler.get("Departman Gruplama", []) if r and r[0]})
+    return {"notlar": ay.gunun_notlari(veriler, gun), "hafta_sonu": f"{ay.hafta_sonu(gun):%d.%m.%Y}",
+            "departmanlar": sorted(departmanlar.values(), key=norm)}
 
 
 def _kaydet(yol, veriler):
@@ -586,14 +590,9 @@ def _son_narsoft_gunu(ayarlar, gun):
     return max(onceki) if onceki else None
 
 
-def get_pano(q):
-    """Rapor dosyası yazmadan panonun verisi. Bugünün Narsoft dosyası yoksa son 7 güne geri gider.
-    q: gun (YYYY-MM-DD), saat (SS:DD, verilmezse Narsoft dosyasının çekildiği an)."""
-    ayarlar = ay.yukle(_gerekli_yol())
-    gun = _gun(q.get("gun"))
-    an = datetime.combine(gun, time.fromisoformat(q["saat"])) if q.get("saat") else None
+def _hesapla_yedekli(ayarlar, gun, an=None):
     try:
-        s = motor.hesapla(ayarlar, gun, an)
+        return motor.hesapla(ayarlar, gun, an)
     except EksikDosya as e:
         # İstenen günün verisi yok: elimizdeki en son Narsoft gününü göster (kaç gün geride olursa olsun);
         # ekranda "X tarihli veri yok, en yakın gün Y gösteriliyor" uyarısı çıkar.
@@ -601,9 +600,57 @@ def get_pano(q):
         if g is None:
             raise Hata(422, {"hata": str(e)})
         try:
-            s = motor.hesapla(ayarlar, g, None)
+            return motor.hesapla(ayarlar, g, None)
         except EksikDosya:
             raise Hata(422, {"hata": str(e)})
+
+
+def get_kadro_gruplari(q):
+    """Kadro Grupları ekranı: verideki her departman, kişi sayıları, varsayılan ve seçilen özet grubu."""
+    yol = _gerekli_yol()
+    ayarlar = ay.yukle(yol)
+    s = _hesapla_yedekli(ayarlar, _gun(q.get("gun")))
+    secimler = ay.ozet_secimleri(ay.satirlari_oku(yol).get("Departman Gruplama", []))
+    deps = {}
+    for kisiler in s.kadro_kisileri.values():
+        for k in kisiler:
+            ad = k["departman"] if k["departman"] != "-" else ""
+            d = deps.setdefault(norm(ad), {"departman": ad, "kadrolu": 0, "mevsimlik": 0})
+            d["kadrolu" if k["tur"] == "Kadrolu" else "mevsimlik"] += 1
+    for n, grup in secimler.items():   # seçimi olup bugün kimsesi olmayan departman da görünsün (geri alınabilsin)
+        if n not in deps:
+            ham = next(r[0] for r in ay.satirlari_oku(yol)["Departman Gruplama"] if norm(r[0]) == n)
+            deps[n] = {"departman": ham, "kadrolu": 0, "mevsimlik": 0}
+    liste = []
+    for n, d in deps.items():
+        varsayilan = ay.varsayilan_ozet(d["departman"]) if d["departman"] else ay.GENEL_YONETIM
+        liste.append({**d, "varsayilan": varsayilan, "grup": secimler.get(n) or varsayilan, "elle": n in secimler,
+                      "duzenlenebilir": bool(d["departman"])})
+    liste.sort(key=lambda d: (not d["duzenlenebilir"], -(d["kadrolu"] + d["mevsimlik"]), norm(d["departman"])))
+    return {"gun": f"{s.gun:%d.%m.%Y}", "departmanlar": liste,
+            "varsayilan_gruplar": sorted(set(ay.OZET_VARSAYILAN.values()) | {ay.GENEL_YONETIM}, key=norm)}
+
+
+def post_kadro_gruplari(g):
+    atamalar = [(a.get("departman"), a.get("grup")) for a in g.get("atamalar") or [] if a.get("departman")]
+    if not atamalar:
+        raise Hata(422, {"hata": "Kaydedilecek değişiklik yok."})
+    yol = _gerekli_yol()
+    ayarlar = ay.yukle(yol)
+    veriler = ay.satirlari_oku(yol)
+    veriler["Departman Gruplama"] = ay.ozet_atamalarini_uygula(
+        veriler.get("Departman Gruplama", []), atamalar, lambda ham: motor._grupla(ayarlar, ham))
+    _kaydet(yol, veriler)
+    return get_kadro_gruplari({"gun": g.get("gun")})
+
+
+def get_pano(q):
+    """Rapor dosyası yazmadan panonun verisi. Bugünün Narsoft dosyası yoksa son 7 güne geri gider.
+    q: gun (YYYY-MM-DD), saat (SS:DD, verilmezse Narsoft dosyasının çekildiği an)."""
+    ayarlar = ay.yukle(_gerekli_yol())
+    gun = _gun(q.get("gun"))
+    an = datetime.combine(gun, time.fromisoformat(q["saat"])) if q.get("saat") else None
+    s = _hesapla_yedekli(ayarlar, gun, an)
     gecmis_ = gecmis.bugunu_ekle(gecmis.rapor_gecmisi(cikti_klasoru(ayarlar)), s)
     return {"gun": f"{s.gun:%d.%m.%Y}", "gun_adi": GUN_ADLARI[s.gun.weekday()], "istenen": f"{gun:%d.%m.%Y}",
             "iso": s.gun.isoformat(), "toplam": s.toplam, "kadrolu": s.kadrolu, "mevsimlik": s.mevsimlik,
@@ -750,7 +797,8 @@ def post_dosya_yukle(g):
 
 GET = {"/api/baslangic": get_baslangic, "/api/kaynaklar": get_kaynaklar, "/api/adlar": get_adlar, "/api/kadro-adlari": get_kadro_adlari,
        "/api/tablo": get_tablo, "/api/gorev": get_gorev, "/api/notlar": get_notlar, "/api/pano": get_pano, "/api/dosyalar": get_dosyalar,
-       "/api/cikislar": get_cikislar, "/api/sgk": get_sgk, "/api/yedekler": get_yedekler}
+       "/api/cikislar": get_cikislar, "/api/sgk": get_sgk, "/api/yedekler": get_yedekler,
+       "/api/kadro-gruplari": get_kadro_gruplari}
 POST = {"/api/ayarlar-dosyasi": post_ayarlar_dosyasi, "/api/rapor": post_rapor, "/api/tablo": post_tablo,
         "/api/genel": post_genel, "/api/gorev": post_gorev, "/api/ac": post_ac, "/api/notlar": post_notlar,
         "/api/not-sil": post_not_sil, "/api/dosya-yukle": post_dosya_yukle, "/api/rapor-belgesi": post_rapor_belgesi,
@@ -759,7 +807,8 @@ POST = {"/api/ayarlar-dosyasi": post_ayarlar_dosyasi, "/api/rapor": post_rapor, 
         "/api/sgk-kaydet": post_sgk_kaydet, "/api/sgk-sil": post_sgk_sil,
         "/api/izin-hareket-toplu": post_izin_hareket_toplu, "/api/izin-hareket-dahil": post_izin_hareket_dahil,
         "/api/cikis-toplu": post_cikis_toplu, "/api/sgk-toplu": post_sgk_toplu,
-        "/api/yedek-bosalt": post_yedek_bosalt, "/api/dosya-kaldir": post_dosya_kaldir}
+        "/api/yedek-bosalt": post_yedek_bosalt, "/api/dosya-kaldir": post_dosya_kaldir,
+        "/api/kadro-gruplari": post_kadro_gruplari}
 
 
 # ----------------------------------------------------------------- HTTP

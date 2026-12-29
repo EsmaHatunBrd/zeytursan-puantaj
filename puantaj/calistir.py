@@ -16,7 +16,8 @@ def rapor_uret(ayarlar_yolu, gun: date, rapor_ani: datetime | None = None, uzeri
     """-> (Sonuc, rapor yolu). Eksik dosyada okuyucular.EksikDosya, dosya varsa FileExistsError fırlatır."""
     ayarlar = ay.yukle(ayarlar_yolu)
     sonuc = motor.hesapla(ayarlar, gun, rapor_ani)
-    return sonuc, rapor.yaz(sonuc, cikti_klasoru(ayarlar), uzerine_yaz=uzerine_yaz)
+    return sonuc, rapor.yaz(sonuc, cikti_klasoru(ayarlar), uzerine_yaz=uzerine_yaz,
+                             ayri_devamsiz=ayarlar.ayri_devamsiz_sayfasi())
 
 
 def kaynak_durumu(ayarlar: ay.Ayarlar, gun: date):

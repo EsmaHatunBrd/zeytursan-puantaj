@@ -46,7 +46,8 @@ _GRUPLAMA_2 = [
 # Burada olmayan departmanlar "Genel Yönetim" sayılır. Ayarlar dosyasındaki "Özet Grubu" sütunu bunu ezer.
 GENEL_YONETIM = "Genel Yönetim"
 OZET_VARSAYILAN = {
-    **{d: "Üretim & Etiketleme" for d in ("Üretim", "Etiket")},
+    # Üretim ve Etiket ayrı gruplar (İK isteği, 10.12.2026); Kadro Grupları ekranından birleştirilebilir
+    "Üretim": "Üretim", "Etiket": "Etiket",
     "Sebze Kabul Operasyon": "Sebze Kabul Operasyon",
     **{d: "Bakım & Teknik" for d in ("Bakım", "Elektrik", "Mekanik", "Kazan", "Teknik", "Üretim Mekanik")},
     **{d: "Depo & Sevkiyat" for d in ("Depo", "Sevkiyat", "Depo ve Sevkiyat", "Depo - Forklift", "Lojistik")},
@@ -72,6 +73,7 @@ SEKMELER = {
     "Lise Stajyerleri": ["Ad Soyad", "Departman", "Vardiya"],
     "Sabit Departman": ["Ad Soyad", "Departman", "Vardiya", "Not"],
     "Ek Mevsimlik": ["Ad Soyad", "Not"],
+    "Yeni Girişler": ["Ad Soyad", "Tür", "Departman", "Vardiya", "Giriş Tarihi", "Not"],
     "Departman Gruplama": ["Ham Departman Adı", "Rapordaki Grup", "Özet Grubu"],
     "Günlük Düzeltmeler": ["Tarih", "Ad Soyad", "İşlem", "Değer", "Açıklama"],
     "İzin Hareketleri": ["Tarih", "Ad Soyad", "Departman", "İşlem", "Gün", "Kıdem Tarihi", "Açıklama", "Excel'e Dahil"],
@@ -111,6 +113,9 @@ GENEL_VARSAYILAN = [
     ("Devamsızlığa Dahil Olmayan Kadrolar", "Stajyer",
      "Narsoft 'Kadro Adı' değerleri, virgülle ayırın (ör. Stajyer, Çırak). Bu kadrodakiler devamsız ve personel "
      "sayısına dahil edilmez. Hiçbiri için 'Yok' yazın."),
+    ("Ayrı Devamsız ve Geç Giriş Sayfası", "Hayır",
+     "Evet yazılırsa rapora ayrıca 'Devamsız ve Geç Giriş' sayfası eklenir. Devamsızlar ve geç girenler her durumda "
+     "Yönetici Özeti'nde listelenir."),
 ]
 
 ACIKLAMA_SATIRLARI = {
@@ -119,6 +124,8 @@ ACIKLAMA_SATIRLARI = {
     "Lise Stajyerleri": "Devamsızlığa ve personel sayılarına dahil edilmez.",
     "Sabit Departman": "Vardiya planında yer almayan kişiler için departman/vardiya.",
     "Ek Mevsimlik": "Mevsimlik listesinde Aktif olmasa bile mevsimlik sayısına eklenir.",
+    "Yeni Girişler": "Henüz PERLİST/mevsimlik listesinde olmayan yeni personel. Giriş Tarihi'nden itibaren Tür'e göre "
+                     "(Kadrolu/Mevsimlik) personel sayısına eklenir. Listeye girince iki kez sayılmaz.",
     "Departman Gruplama": "Vardiya planı/Narsoft departman adlarının rapordaki grubu. Özet Grubu: Kadro Dağılımı "
                           "sekmesindeki üst grup (boşsa varsayılan, o da yoksa Genel Yönetim).",
     "Günlük Düzeltmeler": "Sadece o tarihe uygulanır. İşlem: MEVCUT (Değer=giriş saati, boşsa vardiya başı), "
@@ -143,6 +150,7 @@ class Ayarlar:
     stajyerler: dict = field(default_factory=dict)            # norm ad -> dict
     sabit_departman: dict = field(default_factory=dict)       # norm ad -> dict
     ek_mevsimlik: dict = field(default_factory=dict)          # norm ad -> ad
+    yeni_girisler: dict = field(default_factory=dict)         # norm ad -> dict: ad, tur (KADROLU/MEVSIMLIK), departman, vardiya, bas
     gruplama: dict = field(default_factory=dict)              # norm ham ad -> grup
     ozet_gruplama: dict = field(default_factory=dict)         # norm ham ad -> özet grup (ayarlarda yazılanlar)
     duzeltmeler: list = field(default_factory=list)           # dict: tarih, ad, islem, deger, aciklama
@@ -153,6 +161,10 @@ class Ayarlar:
     def deger(self, anahtar, varsayilan=None):
         v = self.genel.get(anahtar)
         return varsayilan if bos_mu(v) else v
+
+    def ayri_devamsiz_sayfasi(self) -> bool:
+        """Raporda ayrı 'Devamsız ve Geç Giriş' sayfası olsun mu (varsayılan Hayır, İK isteği 10.12.2026)."""
+        return norm(self.deger("Ayrı Devamsız ve Geç Giriş Sayfası", "Hayır")) in {"EVET", "E", "1", "TRUE", "VAR"}
 
     def haric_kadrolar(self) -> set:
         """Devamsızlığa dahil edilmeyen Narsoft kadro adları (norm). Boşsa 'Stajyer', 'Yok' ise hiçbiri."""
@@ -240,6 +252,14 @@ def yukle(yol) -> Ayarlar:
         if _h(s, "Ad Soyad"):
             a.ek_mevsimlik[norm(_h(s, "Ad Soyad"))] = _h(s, "Ad Soyad")
 
+    for _, s in _sekme_oku(yol, "Yeni Girişler").iterrows():
+        tur, bas = norm(_h(s, "Tür")), tarih_oku(_h(s, "Giriş Tarihi"))
+        if _h(s, "Ad Soyad") and tur in YENI_GIRIS_TURLERI and bas:
+            a.yeni_girisler[norm(_h(s, "Ad Soyad"))] = {
+                "ad": _h(s, "Ad Soyad"), "tur": tur, "departman": _h(s, "Departman"),
+                "vardiya": vardiya_ayristir(_h(s, "Vardiya")), "bas": bas,
+            }
+
     gruplama = _sekme_oku(yol, "Departman Gruplama")
     satirlar = [(_h(s, "Ham Departman Adı"), _h(s, "Rapordaki Grup"), _h(s, "Özet Grubu"))
                 for _, s in gruplama.iterrows()]
@@ -290,10 +310,12 @@ def _gun_sayisi(v):
         return None
 
 
-TARIH_SUTUNLARI = {"Tarih", "Başlangıç", "Bitiş", "Kıdem Tarihi", "Çıkış Tarihi"}
+TARIH_SUTUNLARI = {"Tarih", "Başlangıç", "Bitiş", "Kıdem Tarihi", "Çıkış Tarihi", "Giriş Tarihi"}
+YENI_GIRIS_TURLERI = {"KADROLU": "Kadrolu", "MEVSIMLIK": "Mevsimlik"}
 ZORUNLU = {
     "Genel": ["Ayar"], "Vardiya İstisnaları": ["Ad Soyad", "Vardiya"], "İzin-Rapor Kayıtları": ["Ad Soyad", "Durum"],
     "Lise Stajyerleri": ["Ad Soyad"], "Sabit Departman": ["Ad Soyad", "Departman"], "Ek Mevsimlik": ["Ad Soyad"],
+    "Yeni Girişler": ["Ad Soyad", "Tür", "Departman", "Giriş Tarihi"],
     "Departman Gruplama": ["Ham Departman Adı", "Rapordaki Grup"], "Günlük Düzeltmeler": ["Tarih", "Ad Soyad", "İşlem"],
     "İzin Hareketleri": ["Tarih", "Ad Soyad", "İşlem"],
     "İşten Çıkışlar": ["Ad Soyad", "Çıkış Tarihi"],
@@ -333,6 +355,8 @@ def dogrula(sekme, satirlar) -> list:
                 hatalar.append(f"{on}: MEVCUT işleminde Değer giriş saati (örn. 08:30) olmalı ya da boş bırakılmalı.")
             elif islem == "GEC" and d.get("Değer") and not re.fullmatch(r"\s*\d{1,2}[:.]\d{2}\s*", d["Değer"]):
                 hatalar.append(f"{on}: GEÇ işleminde Değer geliş saati (örn. 09:40) olmalı ya da boş bırakılmalı.")
+        if sekme == "Yeni Girişler" and d.get("Tür") and norm(d["Tür"]) not in YENI_GIRIS_TURLERI:
+            hatalar.append(f"{on}: Tür Kadrolu ya da Mevsimlik olmalı.")
         if sekme == "Resmi Tatiller" and d.get("Gün") and _gun_sayisi(d["Gün"]) not in (1.0, 0.5):
             hatalar.append(f"{on}: Gün 1 (tam gün) veya 0,5 (arife) olmalı.")
         if sekme == "İzin Hareketleri" and d.get("İşlem"):
@@ -404,7 +428,8 @@ def sablon_olustur(yol, veriler: dict | None = None):
     """
     veriler = dict(veriler or {})
     veriler.setdefault("Genel", GENEL_VARSAYILAN)
-    veriler.setdefault("Departman Gruplama", VARSAYILAN_GRUPLAMA)
+    # Özet Grubu boş yazılır: kodun varsayılanı geçerli olur, dosyada yalnızca kullanıcının elle seçtikleri durur
+    veriler.setdefault("Departman Gruplama", [(ham, grup, "") for ham, grup, _ in VARSAYILAN_GRUPLAMA])
     veriler.setdefault("Resmi Tatiller", [(tarih_oku(t), ad, g) for t, ad, g in VARSAYILAN_TATILLER])
 
     wb = Workbook()
@@ -443,7 +468,7 @@ def sablon_olustur(yol, veriler: dict | None = None):
 # Tek satırlık notu (kim, ne oldu, ne kadar süre) doğru sekmeye çevirir: sadece bugün -> Günlük Düzeltmeler,
 # bu hafta / tarih aralığı -> Vardiya İstisnaları veya İzin-Rapor Kayıtları.
 NOT_TURLERI = {"VARDIYA": "Vardiya değişti", "IZIN": "İzinli / raporlu", "MEVCUT": "Kart okutmadan içeride",
-               "AYRILDI": "İşten ayrıldı", "GEC": "Geç geldi"}
+               "AYRILDI": "İşten ayrıldı", "GEC": "Geç geldi", "YENI": "Yeni işe giriş"}
 SURELI_TURLER = {"VARDIYA": "Vardiya İstisnaları", "IZIN": "İzin-Rapor Kayıtları"}
 IZIN_FIILI = {"Yıllık İzin": "yıllık izinlidir", "Ücretsiz İzin": "ücretsiz izinlidir", "Ücretli İzin": "ücretli izinlidir",
               "Doğum İzni": "doğum iznindedir", "Görevli İzinli": "görevli izinlidir", "Evlilik İzni": "evlilik iznindedir"}
@@ -488,6 +513,19 @@ def notlari_cevir(gun: date, notlar: list):
         if tur == "GEC" and not aciklama:
             hatalar.append((i, "Geç gelme nedenini Açıklama'ya yazın."))
             continue
+        if tur == "YENI":
+            departman, vardiya = (n.get("departman") or "").strip(), (n.get("vardiya") or "").strip()
+            if norm(deger) not in YENI_GIRIS_TURLERI:
+                hatalar.append((i, "Kadrolu mu mevsimlik mi, seçin."))
+            elif not departman:
+                hatalar.append((i, "Departmanı yazın."))
+            elif vardiya and not vardiya_ayristir(vardiya):
+                hatalar.append((i, "Vardiya örn. 08:00-16:00 biçiminde olmalı ya da boş bırakılmalı."))
+            else:
+                # kalıcı kayıt: giriş tarihinden itibaren personel sayısına eklenir
+                ekler.setdefault("Yeni Girişler", []).append(
+                    [ad, YENI_GIRIS_TURLERI[norm(deger)], departman, vardiya, gun.strftime("%d.%m.%Y"), aciklama])
+            continue
         if tur not in SURELI_TURLER:
             sure = "bugun"
         bas, bit = gun, gun
@@ -530,4 +568,48 @@ def gunun_notlari(veriler: dict, gun: date) -> list:
                 sonuc.append({"sekme": sekme, "no": no, "satir": s, "ad": s[ad_i],
                               "ne": NOT_TURLERI["VARDIYA" if sekme == "Vardiya İstisnaları" else "IZIN"],
                               "deger": s[deger_i], "aciklama": s[ac_i], "bas": s[bas_i], "bit": s[bit_i]})
+    for no, satir in enumerate(veriler.get("Yeni Girişler", [])):   # yalnızca giriş günü listelenir
+        s = list(satir) + [""] * (6 - len(satir))
+        if tarih_oku(s[4]) == gun:
+            sonuc.append({"sekme": "Yeni Girişler", "no": no, "satir": satir, "ad": s[0], "ne": NOT_TURLERI["YENI"],
+                          "deger": " · ".join(x for x in (s[1], s[2], s[3]) if x), "aciklama": s[5], "bas": s[4], "bit": ""})
     return sorted(sonuc, key=lambda x: norm(x["ad"]))
+
+
+# ---------------------------------------------------------------- Kadro Grupları ekranı
+def varsayilan_ozet(ham_departman) -> str:
+    """Kodda tanımlı özet grup (ayarlar dosyasındaki seçim hesaba katılmadan)."""
+    return _OZET_NORM.get(norm(ham_departman)) or GENEL_YONETIM
+
+
+def ozet_secimleri(satirlar) -> dict:
+    """Departman Gruplama satırlarından kullanıcının elle seçtiği özet gruplar: norm ham ad -> grup.
+    Varsayılanla aynı olan değerler seçim sayılmaz."""
+    sonuc = {}
+    for s in satirlar:
+        ham = str(s[0] if len(s) > 0 else "").strip()
+        ozet = str(s[2] if len(s) > 2 else "").strip()
+        if ham and ozet and norm(ozet) != norm(varsayilan_ozet(ham)):
+            sonuc[norm(ham)] = ozet
+    return sonuc
+
+
+def ozet_atamalarini_uygula(satirlar, atamalar, rapordaki_grup) -> list:
+    """Kadro Grupları ekranındaki seçimleri Departman Gruplama satırlarına yazar.
+
+    atamalar: [(ham departman, özet grup)]; grup boşsa ya da varsayılanla aynıysa seçim silinir.
+    rapordaki_grup(ham): satırı olmayan departman için eklenecek 'Rapordaki Grup' (günlük raporu değiştirmez).
+    """
+    satirlar = [[str(h or "").strip() for h in s] + [""] * (3 - len(s)) for s in satirlar]
+    for ham, grup in atamalar:
+        ham, grup = str(ham or "").strip(), " ".join(str(grup or "").split())
+        if not ham:
+            continue
+        deger = "" if not grup or norm(grup) == norm(varsayilan_ozet(ham)) else grup
+        eslesen = [s for s in satirlar if norm(s[0]) == norm(ham)]
+        for s in eslesen:
+            s[2] = deger
+        if not eslesen and deger:
+            satirlar.append([ham, rapordaki_grup(ham), deger])
+    return satirlar
+

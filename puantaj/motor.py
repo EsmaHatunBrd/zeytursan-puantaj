@@ -6,7 +6,7 @@ from pathlib import Path
 
 from . import izin as izin_mod
 from . import okuyucular as ok
-from .ayarlar import IZIN_KATEGORILERI, Ayarlar, gecerli_mi
+from .ayarlar import IZIN_KATEGORILERI, YENI_GIRIS_TURLERI, Ayarlar, gecerli_mi
 from .metin import (GUN_ADLARI, baslik_harf, bos_mu, dk_metin, norm, saat_dk,
                     tarih_metin, vardiya_ayristir, vardiya_etiketi)
 
@@ -273,6 +273,22 @@ def hesapla(ayarlar: Ayarlar, gun: date, rapor_ani: datetime | None = None) -> S
     # --- Personel sayıları -------------------------------------------------------
     perlist_yolu, kadrolular = ok.perlist_oku(ana, ayarlar.haric_kadrolar())
     mevsimlik_yolu, mevsimlikler = ok.mevsimlik_oku(ana)
+    # Günün Notları > Yeni işe giriş: listeye girene kadar giriş tarihinden itibaren türüne göre sayılır.
+    # Kişi listede zaten varsa (ad eşleşmesi) dokunulmaz, iki kez sayılmaz.
+    yeni_giris = {a: y for a, y in ayarlar.yeni_girisler.items() if y["bas"] <= gun and a not in ayrilanlar}
+    if yeni_giris:  # okuyucuların önbelleğindeki sözlükler değişmesin
+        kadrolular = dict(kadrolular) if kadrolular is not None else None
+        mevsimlikler = dict(mevsimlikler) if mevsimlikler is not None else None
+    for a, y in yeni_giris.items():
+        if a in (kadrolular or {}) or a in (mevsimlikler or {}) or a in ayarlar.ek_mevsimlik:
+            continue
+        hedef = kadrolular if y["tur"] == "KADROLU" else mevsimlikler
+        if hedef is not None:
+            hedef[a] = y["ad"]
+    if any(y["bas"] == gun for y in yeni_giris.values()):
+        notlar.append("Bugün işe başlayanlar (Günün Notları): " + ", ".join(
+            f"{baslik_harf(y['ad'])} ({YENI_GIRIS_TURLERI[y['tur']]}, {y['departman']})"
+            for y in yeni_giris.values() if y["bas"] == gun) + ".")
     if kadrolular is None:
         kadrolu_sayi = int(ayarlar.deger("Varsayılan Kadrolu Sayısı", 0))
         notlar.append(f"PERLİST dosyası bulunamadı; Kadrolu sayısı için son bilinen değer ({kadrolu_sayi}) kullanıldı.")
@@ -325,6 +341,10 @@ def hesapla(ayarlar: Ayarlar, gun: date, rapor_ani: datetime | None = None) -> S
                 dunku = _dunku_vardiya(narsoft, gun, anahtar)
                 if dunku and dunku[0] != vardiya[0]:
                     plan_disi.append(f"{ad} (plan {vardiya_etiketi(vardiya)}, dün {vardiya_etiketi(dunku)})")
+        elif anahtar in yeni_giris:
+            y = yeni_giris[anahtar]
+            departman = _grupla(ayarlar, y["departman"] or s.get("Departman Adı"))
+            vardiya = y["vardiya"] or _vardiya_tahmin(narsoft, gun, anahtar, s.get("Kadro Adı"))
         elif staj and staj["departman"]:
             departman, vardiya = _grupla(ayarlar, staj["departman"]), staj["vardiya"]
         elif izin_k and izin_k["departman"]:
@@ -480,6 +500,7 @@ def hesapla(ayarlar: Ayarlar, gun: date, rapor_ani: datetime | None = None) -> S
             sabit = ayarlar.sabit_departman.get(a)
             p = plan.get(a) or plan.get(a.replace(" ", ""))
             return ((sabit or {}).get("departman") or (ik or {}).get(a, {}).get("departman")
+                    or yeni_giris.get(a, {}).get("departman")
                     or narsoft_bilgi.get(a, (None, None))[0] or (p or {}).get("departman"))
         sayac = {}
         adlar_sozluk = {**(mevsimlikler or {}), **(kadrolular or {})}

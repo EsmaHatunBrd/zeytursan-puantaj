@@ -493,3 +493,36 @@ ul.belirsiz { margin: 8px 0 0; padding-left: 18px; } ul.belirsiz li { margin: 4p
 /* Dosyalar: bağlı dosyayı kaldır */
 .dk-dosya { position: relative; }
 .dk-kaldir { margin-top: 8px; padding: 4px 10px; font-size: 12.5px; }
+
+/* ---------- kadro grupları ---------- */
+.kg-ust { display: flex; gap: 22px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; font-size: 14px; }
+.kg-kartlar { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; align-items: start; }
+.kg-kart { padding: 16px 16px 14px; transition: box-shadow .15s, border-color .15s, background .15s; border: 2px solid transparent; }
+.kg-kart-bas { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 12px; }
+.kg-kart-bas > div:first-child { flex: 1; min-width: 0; }
+.kg-kart-bas h3 { margin: 0 0 2px; font-size: 15px; font-weight: 700; }
+.kg-toplam { font-size: 24px; font-weight: 750; color: var(--zeytin); line-height: 1; font-variant-numeric: tabular-nums; }
+.kg-kalem { margin: -4px -6px 0 0; }
+.kg-kalem svg { width: 16px; height: 16px; }
+.kg-kalem:hover { background: var(--nane); color: var(--zeytin); }
+.kg-depler { display: flex; flex-wrap: wrap; gap: 6px; }
+.kg-dep { display: inline-flex; align-items: center; gap: 6px; background: var(--zemin); border: 1px solid var(--cizgi); border-radius: 8px; padding: 5px 4px 5px 8px; font-size: 13px; cursor: grab; user-select: none; }
+.kg-dep:hover { border-color: var(--yaprak); background: #fff; }
+.kg-dep.sabit { cursor: default; padding-right: 10px; color: var(--soluk); }
+.kg-dep.tasindi { background: var(--nane); border-color: var(--yaprak); }
+.kg-dep.suruklenen { opacity: .4; }
+.kg-dep .tutamak { color: #A9B4A3; font-size: 11px; letter-spacing: -2px; }
+.kg-dep .say { font-size: 12px; color: var(--soluk); font-variant-numeric: tabular-nums; }
+.kg-menu-btn { border: none; background: none; cursor: pointer; color: var(--soluk); padding: 0 6px; border-radius: 5px; font-size: 12px; line-height: 20px; }
+.kg-menu-btn:hover { background: var(--nane-koyu); color: var(--murekkep); }
+.kg-yeni { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 120px; text-align: center; border: 2px dashed var(--nane-koyu); border-radius: var(--yaricap); color: var(--zeytin); background: transparent; }
+.kg-yeni svg { width: 22px; height: 22px; }
+.surukleniyor .kg-kart:not(.kg-yeni) { border-color: var(--nane-koyu); }
+.surukleniyor .kg-yeni { border-color: var(--yaprak); background: #FAFCF7; }
+.kg-kart.hedef { border-color: var(--zeytin) !important; background: var(--nane) !important; }
+.kg-menu { position: absolute; z-index: 60; background: #fff; border: 1px solid var(--cizgi); border-radius: 10px; box-shadow: var(--golge); padding: 6px; min-width: 230px; max-height: 360px; overflow-y: auto; }
+.kg-menu button { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; border: none; background: none; font: inherit; font-size: 13.5px; padding: 7px 10px; border-radius: 6px; cursor: pointer; color: var(--murekkep); }
+.kg-menu button:hover { background: var(--nane); }
+.kg-menu button svg { width: 15px; height: 15px; color: var(--zeytin); }
+.kg-menu-bas { font-weight: 700; font-size: 13px; padding: 6px 10px 4px; }
+.kg-menu-ara { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--soluk); padding: 8px 10px 3px; border-top: 1px solid var(--cizgi); margin-top: 4px; }

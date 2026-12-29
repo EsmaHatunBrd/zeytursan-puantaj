@@ -606,7 +606,8 @@ def _yazdirma(ws, s: Sonuc, yatay=True, tekrar=None):
         ws.print_title_rows = tekrar
 
 
-def yaz(sonuc: Sonuc, klasor, uzerine_yaz=False) -> Path:
+def yaz(sonuc: Sonuc, klasor, uzerine_yaz=False, ayri_devamsiz=False) -> Path:
+    """ayri_devamsiz: 'Devamsız ve Geç Giriş' sayfası da eklensin mi (aynı listeler Yönetici Özeti'nde zaten var)."""
     yol = Path(klasor) / dosya_adi(sonuc)
     if yol.exists() and not uzerine_yaz:
         raise FileExistsError(yol)
@@ -615,7 +616,8 @@ def yaz(sonuc: Sonuc, klasor, uzerine_yaz=False) -> Path:
     wb.active.title = "Yönetici Özeti"
     _departman_sayilari(wb.create_sheet("Departman Çalışan Sayıları"), sonuc)
     _gunluk_puantaj(wb.create_sheet("Günlük Giriş Puantajı"), sonuc)
-    _devamsiz_gec(wb.create_sheet("Devamsız ve Geç Giriş"), sonuc)
+    if ayri_devamsiz:
+        _devamsiz_gec(wb.create_sheet("Devamsız ve Geç Giriş"), sonuc)
     _raporlu_izinli(wb.create_sheet("Raporlu-İzinli Personel"), sonuc)
     for g in sonuc.kesin_gunler:
         _onceki_gun(wb.create_sheet(f"{g['gun']:%d.%m} Önceki Gün"), g, sonuc)
