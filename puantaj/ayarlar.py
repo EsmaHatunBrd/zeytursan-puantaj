@@ -114,9 +114,13 @@ GENEL_VARSAYILAN = [
      "Narsoft 'Kadro Adı' değerleri, virgülle ayırın (ör. Stajyer, Çırak). Bu kadrodakiler devamsız ve personel "
      "sayısına dahil edilmez. Hiçbiri için 'Yok' yazın."),
     ("Ayrı Devamsız ve Geç Giriş Sayfası", "Hayır",
-     "Evet yazılırsa rapora ayrıca 'Devamsız ve Geç Giriş' sayfası eklenir. Devamsızlar her durumda Yönetici "
+     "Evet seçilirse rapora ayrıca 'Devamsız ve Geç Giriş' sayfası eklenir. Devamsızlar her durumda Yönetici "
      "Özeti'nde listelenir; geç girenlerin Excel'deki tek listesi bu sayfadır (uygulama ekranında her zaman görünür)."),
+    ("Kadro Dağılımı Sayfası", "Evet", "Hayır seçilirse rapora 'Kadro Dağılımı' sayfası eklenmez."),
+    ("Yıllık İzin Bakiyeleri Sayfası", "Evet", "Hayır seçilirse rapora 'Yıllık İzin Bakiyeleri' sayfası eklenmez."),
 ]
+# Ayarlar ekranında Evet/Hayır seçim kutusuyla gösterilen ayarlar (İK isteği 30.12.2026)
+EVET_HAYIR_AYARLARI = ("Ayrı Devamsız ve Geç Giriş Sayfası", "Kadro Dağılımı Sayfası", "Yıllık İzin Bakiyeleri Sayfası")
 
 ACIKLAMA_SATIRLARI = {
     "Vardiya İstisnaları": "Vardiya planındaki saat yerine kullanılır. Vardiya örn. 16:00-00:00. Bitiş boşsa kalıcıdır.",
@@ -162,9 +166,20 @@ class Ayarlar:
         v = self.genel.get(anahtar)
         return varsayilan if bos_mu(v) else v
 
+    def evet_mi(self, anahtar) -> bool:
+        """Evet/Hayır ayarı; boşsa GENEL_VARSAYILAN'daki değer geçerlidir."""
+        varsayilan = next((v for k, v, _ in GENEL_VARSAYILAN if k == anahtar), "Hayır")
+        return norm(self.deger(anahtar, varsayilan)) in {"EVET", "E", "1", "TRUE", "VAR"}
+
     def ayri_devamsiz_sayfasi(self) -> bool:
         """Raporda ayrı 'Devamsız ve Geç Giriş' sayfası olsun mu (varsayılan Hayır, İK isteği 10.12.2026)."""
-        return norm(self.deger("Ayrı Devamsız ve Geç Giriş Sayfası", "Hayır")) in {"EVET", "E", "1", "TRUE", "VAR"}
+        return self.evet_mi("Ayrı Devamsız ve Geç Giriş Sayfası")
+
+    def kadro_dagilimi_sayfasi(self) -> bool:
+        return self.evet_mi("Kadro Dağılımı Sayfası")
+
+    def izin_bakiyeleri_sayfasi(self) -> bool:
+        return self.evet_mi("Yıllık İzin Bakiyeleri Sayfası")
 
     def haric_kadrolar(self) -> set:
         """Devamsızlığa dahil edilmeyen Narsoft kadro adları (norm). Boşsa 'Stajyer', 'Yok' ise hiçbiri."""

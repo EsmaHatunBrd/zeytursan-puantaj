@@ -97,7 +97,7 @@ def _meta():
         "istisna_sekmeleri": ISTISNA_SEKMELERI,
         "sekmeler": {s: {"sutunlar": c, "aciklama": ay.ACIKLAMA_SATIRLARI.get(s, ""), "zorunlu": ay.ZORUNLU[s]}
                      for s, c in ay.SEKMELER.items()},
-        "genel": [{"ayar": k, "aciklama": a, "varsayilan": "" if k == "Ana Klasör" else str(d)}
+        "genel": [{"ayar": k, "aciklama": a, "varsayilan": "" if k == "Ana Klasör" else str(d), "evet_hayir": k in ay.EVET_HAYIR_AYARLARI}
                   for k, d, a in ay.GENEL_VARSAYILAN],
         "tarih_sutunlari": sorted(ay.TARIH_SUTUNLARI),
     }

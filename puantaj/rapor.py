@@ -578,8 +578,8 @@ def _yazdirma(ws, s: Sonuc, yatay=True, tekrar=None):
         ws.print_title_rows = tekrar
 
 
-def yaz(sonuc: Sonuc, klasor, uzerine_yaz=False, ayri_devamsiz=False) -> Path:
-    """ayri_devamsiz: 'Devamsız ve Geç Giriş' sayfası da eklensin mi (aynı listeler Yönetici Özeti'nde zaten var)."""
+def yaz(sonuc: Sonuc, klasor, uzerine_yaz=False, ayri_devamsiz=False, kadro_dagilimi=True, izin_bakiyeleri=True) -> Path:
+    """ayri_devamsiz / kadro_dagilimi / izin_bakiyeleri: ilgili sayfa rapora eklensin mi (Ayarlar'daki Evet/Hayır)."""
     yol = Path(klasor) / dosya_adi(sonuc)
     if yol.exists() and not uzerine_yaz:
         raise FileExistsError(yol)
@@ -593,8 +593,10 @@ def yaz(sonuc: Sonuc, klasor, uzerine_yaz=False, ayri_devamsiz=False) -> Path:
     _raporlu_izinli(wb.create_sheet("Raporlu-İzinli Personel"), sonuc)
     for g in sonuc.kesin_gunler:
         _onceki_gun(wb.create_sheet(f"{g['gun']:%d.%m} Önceki Gün"), g, sonuc)
-    _kadro_dagilimi(wb.create_sheet("Kadro Dağılımı"), sonuc)
-    _izin_bakiyeleri(wb.create_sheet("Yıllık İzin Bakiyeleri"), sonuc)
+    if kadro_dagilimi:
+        _kadro_dagilimi(wb.create_sheet("Kadro Dağılımı"), sonuc)
+    if izin_bakiyeleri:
+        _izin_bakiyeleri(wb.create_sheet("Yıllık İzin Bakiyeleri"), sonuc)
     for gun, kisiler in sonuc.hafta_sonu.items():
         _hafta_sonu(wb.create_sheet(hafta_sonu_sekme_adi(gun)), gun, kisiler, sonuc)
     for ws in wb.worksheets:

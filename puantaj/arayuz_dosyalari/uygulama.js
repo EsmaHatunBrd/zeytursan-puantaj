@@ -882,7 +882,14 @@ async function genelForm() {
     <input type="hidden" name="${esc(g.ayar)}"></div>`;
   // Ay Klasörü / Çıktı Klasörü bağlantısı kaldırılabilir: boş = uygulama klasörü kendisi bulur (Ana Klasör zorunludur)
   const KALDIRILABILIR = new Set(["Ay Klasörü", "Çıktı Klasörü"]);
+  // Evet/Hayır ayarları yazılmaz, seçilir (İK isteği 30.12.2026)
+  const evetHayir = (g) => {
+    const v = trNorm(String(deger[g.ayar] ?? "").trim() || g.varsayilan || "Hayır") === "EVET" ? "Evet" : "Hayır";
+    return `<label class="alan">${esc(g.ayar)} <span class="ipucu">${esc(g.aciklama)}</span>
+      <select name="${esc(g.ayar)}">${["Evet", "Hayır"].map((x) => `<option ${x === v ? "selected" : ""}>${x}</option>`).join("")}</select></label>`;
+  };
   const alan = (g, i) => {
+    if (g.evet_hayir) return evetHayir(g);
     const input = `<input name="${esc(g.ayar)}" value="${esc(deger[g.ayar] ?? "")}" placeholder="${esc(g.varsayilan || "")}" ${/Sayısı|Eşiği/.test(g.ayar) ? 'inputmode="numeric"' : ""}>`;
     return `<label class="alan ${i < 3 ? "tam" : ""}">${esc(g.ayar)} <span class="ipucu">${esc(g.aciklama)}</span>
       ${KALDIRILABILIR.has(g.ayar) ? `<span class="klasor-satir">${input}<button type="button" class="btn btn-sade" data-kaldir="${esc(g.ayar)}"

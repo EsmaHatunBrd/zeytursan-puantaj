@@ -1126,6 +1126,26 @@ class AyriDevamsizSayfasiTestleri(unittest.TestCase):
                 self.assertIn(k.ad, ayri)
 
 
+class SayfaSecimiTestleri(unittest.TestCase):
+    """İK isteği (30.12.2026): Kadro Dağılımı ve Yıllık İzin Bakiyeleri sayfaları Evet/Hayır ile seçilir."""
+
+    def test_varsayilan_evet_hayir_secilince_eklenmez(self):
+        self.assertTrue(ay.Ayarlar().kadro_dagilimi_sayfasi())
+        self.assertTrue(ay.Ayarlar().izin_bakiyeleri_sayfasi())
+        self.assertFalse(ay.Ayarlar(genel={"Kadro Dağılımı Sayfası": "Hayır"}).kadro_dagilimi_sayfasi())
+        s = motor.hesapla(ay.yukle(AYARLAR), T, datetime(2026, 10, 26, 10, 0))
+        with tempfile.TemporaryDirectory() as d:
+            ad = openpyxl.load_workbook(rapor.yaz(s, d, kadro_dagilimi=False, izin_bakiyeleri=False)).sheetnames
+            self.assertNotIn("Kadro Dağılımı", ad)
+            self.assertNotIn("Yıllık İzin Bakiyeleri", ad)
+            self.assertIn("Yönetici Özeti", ad)
+
+    def test_ekranda_secim_kutusu_olarak_isaretlenir(self):
+        from puantaj import sunucu
+        self.assertEqual(set(ay.EVET_HAYIR_AYARLARI), {k for k, *_ in ay.GENEL_VARSAYILAN if k.endswith("Sayfası")})
+        self.assertIn('"evet_hayir": k in ay.EVET_HAYIR_AYARLARI', Path(sunucu.__file__).read_text(encoding="utf-8"))
+
+
 class KadroGruplariTestleri(unittest.TestCase):
     """Kadro Grupları ekranı: kullanıcı departmanları istediği gibi birleştirir / ayırır."""
     RAPOR = staticmethod(lambda ham: f"R-{ham}")
