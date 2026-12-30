@@ -114,8 +114,8 @@ GENEL_VARSAYILAN = [
      "Narsoft 'Kadro Adı' değerleri, virgülle ayırın (ör. Stajyer, Çırak). Bu kadrodakiler devamsız ve personel "
      "sayısına dahil edilmez. Hiçbiri için 'Yok' yazın."),
     ("Ayrı Devamsız ve Geç Giriş Sayfası", "Hayır",
-     "Evet yazılırsa rapora ayrıca 'Devamsız ve Geç Giriş' sayfası eklenir. Devamsızlar ve geç girenler her durumda "
-     "Yönetici Özeti'nde listelenir."),
+     "Evet yazılırsa rapora ayrıca 'Devamsız ve Geç Giriş' sayfası eklenir. Devamsızlar her durumda Yönetici "
+     "Özeti'nde listelenir; geç girenlerin Excel'deki tek listesi bu sayfadır (uygulama ekranında her zaman görünür)."),
 ]
 
 ACIKLAMA_SATIRLARI = {

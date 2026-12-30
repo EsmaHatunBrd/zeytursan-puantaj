@@ -1115,11 +1115,15 @@ class AyriDevamsizSayfasiTestleri(unittest.TestCase):
             wb = openpyxl.load_workbook(rapor.yaz(s, d))
             self.assertNotIn("Devamsız ve Geç Giriş", wb.sheetnames)
             ozet = [str(h.value) for satir in wb["Yönetici Özeti"].iter_rows() for h in satir if h.value is not None]
-            for k in s.devamsizlar + s.gec_girenler:       # bilgi kaybı yok: herkes özette ad ad
+            for k in s.devamsizlar:                        # devamsızlar özette ad ad
                 self.assertIn(k.ad, ozet)
-            self.assertTrue(any(m.startswith("GEÇ GİRİŞ") for m in ozet))
+            # İK isteği (30.12.2026): departman oranı, geç giriş ve notlar özetten kaldırıldı
+            self.assertFalse(any(m.startswith(("GEÇ GİRİŞ", "DEPARTMAN BAZINDA", "NOTLAR")) for m in ozet))
             wb = openpyxl.load_workbook(rapor.yaz(s, d, uzerine_yaz=True, ayri_devamsiz=True))
             self.assertIn("Devamsız ve Geç Giriş", wb.sheetnames)
+            ayri = [str(h.value) for satir in wb["Devamsız ve Geç Giriş"].iter_rows() for h in satir if h.value is not None]
+            for k in s.gec_girenler:                       # geç girenler ayrı sayfada
+                self.assertIn(k.ad, ayri)
 
 
 class KadroGruplariTestleri(unittest.TestCase):

@@ -178,40 +178,12 @@ def _yonetici_ozeti(ws, s: Sonuc):
                      [("Durum", 4, "left"), ("Kişi Sayısı", 2, "center")], izin,
                      toplam=("TOPLAM", sum(n for _, n in izin)), bos="İzinli/raporlu personel bulunmuyor.")
 
-    # 2. sıra: devamsız personel listesi | departman bazında devamsızlık oranı
+    # 2. sıra: devamsız personel listesi. İK isteği (30.12.2026): departman bazında devamsızlık oranı, geç giriş
+    # ve notlar Yönetici Özeti'nden kaldırıldı (geç girenler ayarla açılan "Devamsız ve Geç Giriş" sayfasında).
     devamsiz = [(k.ad, k.departman, k.vardiya_etiketi) for k in s.devamsizlar]
-    r = max(r1, r2) + 1
-    r1 = _blok_tablo(ws, r, SOL, "DEVAMSIZ PERSONEL",
-                     [("Ad Soyad", 2, "left"), ("Departman", 3, "left"), ("Vardiya", 1, "center")], devamsiz,
-                     bos="Devamsız personel bulunmuyor.")
-    r2 = _blok_tablo(ws, r, SAG_BLOK, "DEPARTMAN BAZINDA DEVAMSIZLIK ORANI",
-                     [("Departman", 3, "left"), ("Toplam Personel", 1, "center"), ("Devamsız", 1, "center"),
-                      ("Oran (%)", 1, "center")], s.departman_devamsizlik(), bos="Devamsız personel bulunmuyor.",
-                     bicim=lambda h, j, _: setattr(h, "number_format", "0.0") if j == 3 else None)
-
-    # 3. sıra (tam genişlik): geç giriş
-    gec = [(k.ad, k.departman, dk_metin(k.giris), k.vardiya_etiketi, k.gecikme) for k in s.gec_girenler]
-
-    def gec_bicim(h, j, kayit):
-        if j == 4 and kayit[4] >= 30:
-            h.font = _font(10, True, KIRMIZI)
-
-    r = _blok_tablo(ws, max(r1, r2) + 1, SOL, f"GEÇ GİRİŞ (VARDİYAYA GÖRE, {s.gec_esik} DK VE ÜZERİ)",
-                    [("Ad Soyad", 3, "left"), ("Departman", 4, "left"), ("Giriş Saati", 2, "center"),
-                     ("Vardiya", 2, "center"), ("Gecikme (dk)", 2, "center")], gec,
-                    toplam=("TOPLAM", "", "", "", len(gec)) if gec else None,
-                    bos="Geç giriş yapan kişi bulunmuyor.", bicim=gec_bicim)
-
-    if s.notlar:
-        r += 1
-        _alan(ws, r, 1, SUTUN, "NOTLAR", _font(11, True, MUREKKEP), hiza=Alignment(vertical="bottom"),
-              kenar=Border(bottom=Side(style="medium", color=ZEYTIN)))
-        ws.row_dimensions[r].height = 22
-        for not_metni in s.notlar:
-            r += 1
-            _alan(ws, r, 1, SUTUN, f"•  {not_metni}", _font(9.5, renk="3A473A"),
-                  hiza=Alignment(wrap_text=True, vertical="top", indent=1))
-            ws.row_dimensions[r].height = 14 * max(1, -(-len(not_metni) // 150)) + 3
+    _blok_tablo(ws, max(r1, r2) + 1, SOL, "DEVAMSIZ PERSONEL",
+                [("Ad Soyad", 2, "left"), ("Departman", 3, "left"), ("Vardiya", 1, "center")], devamsiz,
+                bos="Devamsız personel bulunmuyor.")
     _yazdirma(ws, s, yatay=True)
 
 
