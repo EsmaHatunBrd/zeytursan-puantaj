@@ -1275,5 +1275,75 @@ class HataTestleri(unittest.TestCase):
             self.assertTrue(any("PERLİST dosyası bulunamadı" in n for n in s.notlar))
 
 
+class GuncellemeTestleri(unittest.TestCase):
+    """Ayarlar > Güncelleme: ağa çıkmadan, GitHub yanıtı taklit edilerek."""
+
+    def setUp(self):
+        from puantaj import guncelleme
+        self.g = guncelleme
+        self.tmp = Path(tempfile.mkdtemp())
+        self.kurulu = self.tmp / "paket"  # Elif Hanım'daki gibi kurulu paket (git deposu değil)
+        shutil.copytree(PROJE / "puantaj", self.kurulu / "puantaj", ignore=shutil.ignore_patterns("__pycache__"))
+        self.yeni_kod = self.tmp / "yeni" / "puantaj"
+        shutil.copytree(PROJE / "puantaj", self.yeni_kod, ignore=shutil.ignore_patterns("__pycache__"))
+        (self.yeni_kod / "__init__.py").write_text('SURUM = "2099.01.01"\n', encoding="utf-8")
+        self.zip = guncelleme.paket_olustur(self.yeni_kod)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _sahte(self, surum="2099.01.01", zip_veri=None, sha=None):
+        import json
+        zip_veri = self.zip if zip_veri is None else zip_veri
+        yanitlar = {
+            self.g.SON_SURUM_URL: json.dumps({"tag_name": "v" + surum, "body": "deneme", "published_at": "2099-01-01T00:00:00Z",
+                                            "assets": [{"name": "puantaj-kod.zip", "browser_download_url": "Z"},
+                                                       {"name": "puantaj-kod.zip.sha256", "browser_download_url": "S"}]}).encode(),
+            "Z": zip_veri, "S": (sha or self.g.sha256(zip_veri)).encode()}
+        return lambda url, *a: yanitlar[url]
+
+    def test_surum_karsilastirma_ve_denetle(self):
+        self.assertLess(self.g.surum_demeti("2026.12.30"), self.g.surum_demeti("v2026.12.30.2"))
+        self.assertFalse(self.g.denetle(self._sahte())["guncel"])
+        self.assertTrue(self.g.denetle(self._sahte(surum="2000.01.01"))["guncel"])
+
+    def test_kur_yedekler_ve_geri_alir(self):
+        surum = self.g.indir_ve_kur(self._sahte(), proje=self.kurulu)
+        self.assertEqual(surum, "2099.01.01")
+        self.assertIn("2099.01.01", (self.kurulu / "puantaj" / "__init__.py").read_text(encoding="utf-8"))
+        self.assertTrue((self.kurulu / "puantaj" / "sunucu.py").is_file())
+        y = self.g.yedekler(self.kurulu)
+        self.assertEqual(len(y), 1)
+        self.assertNotIn("2099", y[0]["surum"])
+        self.g.geri_al(self.kurulu)
+        self.assertNotIn("2099.01.01", (self.kurulu / "puantaj" / "__init__.py").read_text(encoding="utf-8"))
+        self.assertEqual([x["surum"] for x in self.g.yedekler(self.kurulu)], ["2099.01.01"])  # geri alınan da yedekte
+
+    def test_bozuk_ya_da_degistirilmis_dosya_kurulmaz(self):
+        eski = (self.kurulu / "puantaj" / "__init__.py").read_text(encoding="utf-8")
+        with self.assertRaises(self.g.GuncellemeHatasi):
+            self.g.indir_ve_kur(self._sahte(sha="0" * 64), proje=self.kurulu)
+        import io, zipfile
+        b = io.BytesIO()
+        with zipfile.ZipFile(b, "w") as z:
+            z.writestr("../kotu.py", "x")
+        with self.assertRaises(self.g.GuncellemeHatasi):
+            self.g.indir_ve_kur(self._sahte(zip_veri=b.getvalue()), proje=self.kurulu)
+        self.assertEqual((self.kurulu / "puantaj" / "__init__.py").read_text(encoding="utf-8"), eski)
+        self.assertFalse((self.tmp / "kotu.py").exists())
+        self.assertEqual(self.g.yedekler(self.kurulu), [])
+
+    def test_gelistirme_klasorunde_kurulmaz(self):
+        (self.kurulu / ".git").mkdir()
+        with self.assertRaises(self.g.GuncellemeHatasi):
+            self.g.indir_ve_kur(self._sahte(), proje=self.kurulu)
+
+    def test_paket_gereksizleri_icermez(self):
+        import io, zipfile
+        adlar = zipfile.ZipFile(io.BytesIO(self.zip)).namelist()
+        self.assertTrue(all(a.startswith("puantaj/") for a in adlar))
+        self.assertFalse(any("__pycache__" in a or a.endswith(("web.py", "arayuz.py")) for a in adlar))
+
+
 if __name__ == "__main__":
     unittest.main()

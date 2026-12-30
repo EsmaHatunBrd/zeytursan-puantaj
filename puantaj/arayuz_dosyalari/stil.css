@@ -526,3 +526,7 @@ ul.belirsiz { margin: 8px 0 0; padding-left: 18px; } ul.belirsiz li { margin: 4p
 .kg-menu button svg { width: 15px; height: 15px; color: var(--zeytin); }
 .kg-menu-bas { font-weight: 700; font-size: 13px; padding: 6px 10px 4px; }
 .kg-menu-ara { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--soluk); padding: 8px 10px 3px; border-top: 1px solid var(--cizgi); margin-top: 4px; }
+
+/* ---- güncelleme kartı */
+.gu-yeni { margin: 12px 0; padding: 12px 14px; border: 1px solid var(--cizgi, #e3e6e8); border-radius: 10px; display: grid; gap: 10px; justify-items: start; }
+.gu-notlar { white-space: pre-wrap; font-size: 13px; color: var(--ikincil, #555); }

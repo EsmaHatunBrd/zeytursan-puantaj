@@ -847,9 +847,11 @@ async function ayarSayfasi() {
       <div class="yigin">
         <div class="kart"><div class="kart-baslik"><h2>Otomatik çalışma</h2></div><div class="kart-ic" id="a-gorev"><div class="iskelet"></div></div></div>
         <div class="kart"><div class="kart-baslik"><h2>Ayarlar dosyası</h2></div><div class="kart-ic" id="a-dosya"><div class="iskelet"></div></div></div>
+        <div class="kart"><div class="kart-baslik"><h2>Güncelleme</h2></div><div class="kart-ic" id="a-guncelleme"><div class="iskelet"></div></div></div>
       </div></div>`;
   genelForm();
   gorevKarti();
+  guncellemeKarti();
   const b = await api("/api/baslangic");
   $("#a-dosya").innerHTML = `<div class="yol">${esc(b.ayarlar_yolu)}</div>
     <p class="aciklama">İstisnalar ve düzeltmeler bu Excel dosyasında saklanır. Excel'de açıkken uygulama kaydedemez.</p>
@@ -915,6 +917,59 @@ async function genelForm() {
       $("#a-hata").innerHTML = `<div class="uyari hata">${IKON.uyari}<div>${(h.hatalar || [h.hata]).map(esc).join("<br>")}</div></div>`;
     }
   };
+}
+
+// Güncelleme: GitHub'da yayınlanan yeni sürümü indirir, eski kodu yedekler, uygulamayı yeniden başlatır
+async function guncellemeKarti() {
+  const kap = $("#a-guncelleme");
+  let g;
+  try { g = await api("/api/guncelleme"); } catch (e) { kap.innerHTML = `<p class="aciklama">${esc(e.hata || "Sürüm bilgisi okunamadı.")}</p>`; return; }
+  const geri = g.yedekler[0];
+  kap.innerHTML = `<div class="durum-satiri acik"><span class="isik"></span>Kullanılan sürüm: <b>&nbsp;${esc(g.surum)}</b></div>
+    <div class="eylemler"><button class="btn btn-ana" id="gu-denetle">Güncellemeleri denetle</button>
+      ${geri ? `<button class="btn btn-sade" id="gu-geri">Önceki sürüme dön (${esc(geri.surum)})</button>` : ""}</div>
+    <div id="gu-sonuc"></div>
+    <p class="aciklama">Güncelleme yalnızca uygulamanın kodunu değiştirir. Ayarlar dosyası, istisnalar ve notlar olduğu gibi kalır.
+      Eski sürüm yedeklenir; sorun olursa "Önceki sürüme dön" ile geri alınır. İnternet bağlantısı gerekir.</p>
+    ${g.gelistirme ? `<p class="aciklama">Bu, geliştirme klasörü: denetleyebilirsiniz ama güncelleme burada uygulanmaz.</p>` : ""}`;
+  $("#gu-denetle").onclick = async (e) => {
+    const b = e.currentTarget, sonuc = $("#gu-sonuc");
+    b.disabled = true; b.textContent = "Denetleniyor…";
+    try {
+      const d = await api("/api/guncelleme/denetle", {});
+      if (d.guncel) { sonuc.innerHTML = `<p class="aciklama"><b>Uygulama güncel.</b> Yeni bir sürüm yok.</p>`; return; }
+      const y = d.yeni;
+      sonuc.innerHTML = `<div class="gu-yeni"><div><b>Yeni sürüm: ${esc(y.surum)}</b>${y.tarih ? ` · ${esc(tarihTR(y.tarih))}` : ""}</div>
+        ${y.notlar ? `<div class="gu-notlar">${esc(y.notlar)}</div>` : ""}
+        <button class="btn btn-ana" id="gu-uygula">Güncelle</button></div>`;
+      $("#gu-uygula").onclick = () => guncellemeUygula("/api/guncelleme/uygula", `Sürüm ${y.surum} kurulsun mu?`,
+        "Yeni sürüm indirilir, eski sürüm yedeklenir ve uygulama birkaç saniye içinde yeniden başlar.", "Güncelle");
+    } catch (h) { sonuc.innerHTML = `<p class="aciklama" style="color:var(--kirmizi,#b42318)">${esc(h.hata || "Denetlenemedi.")}</p>`; }
+    finally { b.disabled = false; b.textContent = "Güncellemeleri denetle"; }
+  };
+  const gb = $("#gu-geri");
+  if (gb) gb.onclick = () => guncellemeUygula("/api/guncelleme/geri-al", `Sürüm ${geri.surum}'a dönülsün mü?`,
+    "Şu anki sürüm yedeklenir, önceki sürüm geri yüklenir ve uygulama yeniden başlar.", "Geri dön");
+}
+
+function tarihTR(iso) { const [y, a, g] = iso.split("-"); return `${g}.${a}.${y}`; }
+
+async function guncellemeUygula(yol, baslik, metin, evet) {
+  if (!(await onayla(baslik, metin, evet))) return;
+  const perde = document.createElement("div");
+  perde.className = "perde";
+  perde.innerHTML = `<div class="pencere"><h3>Lütfen bekleyin</h3><p id="gu-durum">İşlem yapılıyor…</p></div>`;
+  document.body.appendChild(perde);
+  let sonuc;
+  try { sonuc = await api(yol, {}); }
+  catch (e) { perde.remove(); return toast(e.hata || "İşlem yapılamadı.", true); }
+  $("#gu-durum").textContent = `Sürüm ${sonuc.surum} kuruldu. Uygulama yeniden başlıyor…`;
+  await new Promise((r) => setTimeout(r, 1500));
+  for (let i = 0; i < 60; i++) {  // en fazla ~60 sn bekle
+    try { const g = await fetch("/api/guncelleme").then((y) => y.json()); if (g.surum === sonuc.surum) return location.reload(); } catch (e) { /* henüz açılmadı */ }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  $("#gu-durum").textContent = "Uygulama kendiliğinden açılmadı. Masaüstündeki Puantaj simgesiyle yeniden açın.";
 }
 
 async function gorevKarti(veri) {

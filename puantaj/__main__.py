@@ -49,7 +49,8 @@ def web_baslat(ayarlar=None) -> int:
         return 0
     from .sunucu import calistir
     try:
-        calistir(WEB_PORT, ayarlar)
+        # Güncellemeden sonra kendiliğinden yeniden başlarken yeni sekme açılmasın (bkz. guncelleme.yeniden_baslat)
+        calistir(WEB_PORT, ayarlar, tarayici_ac=os.environ.get("PUANTAJ_TARAYICI_ACMA") != "1")
     except OSError as e:
         _kaydet(f"Arayüz başlatılamadı: {e}", hata=True)
         return 1

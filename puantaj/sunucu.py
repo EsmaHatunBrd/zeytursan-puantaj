@@ -21,7 +21,7 @@ from . import uygulama
 from .calistir import bilinen_adlar, cikti_klasoru, kaynak_durumu, rapor_uret
 from .metin import GUN_ADLARI, dk_metin, norm, tarih_oku
 from .motor import DEVAMSIZ, HENUZ, MEVCUT, NARSOFT_STAJYER, STAJYER
-from . import dosyalar, gecmis, motor, sgk, yedek
+from . import SURUM, dosyalar, gecmis, guncelleme, motor, sgk, yedek
 from . import okuyucular as ok
 from .okuyucular import EksikDosya
 
@@ -744,6 +744,36 @@ def _eski_klasorleri():
     return yedek.eski_klasorleri(ayarlar.deger("Ana Klasör"), cikti_klasoru(ayarlar), Path(yol).parent)
 
 
+def get_guncelleme(_):
+    """Ayarlar > Güncelleme kartı: kullanılan sürüm ve geri dönülebilecek eski sürümler."""
+    return {"surum": SURUM, "yedekler": guncelleme.yedekler()[:5], "gelistirme": guncelleme._gelistirme_mi(guncelleme.PROJE)}
+
+
+def post_guncelleme_denetle(_):
+    try:
+        return guncelleme.denetle()
+    except guncelleme.GuncellemeHatasi as e:
+        raise Hata(502, {"hata": str(e)})
+
+
+def post_guncelleme_uygula(_):
+    try:
+        return {"surum": guncelleme.indir_ve_kur()}
+    except guncelleme.GuncellemeHatasi as e:
+        raise Hata(422, {"hata": str(e)})
+
+
+def post_guncelleme_geri_al(_):
+    try:
+        return {"surum": guncelleme.geri_al()}
+    except guncelleme.GuncellemeHatasi as e:
+        raise Hata(422, {"hata": str(e)})
+
+
+# Başarılı olursa yanıttan sonra uygulamayı yeni kodla yeniden başlatan istekler
+YENIDEN_BASLATAN = {"/api/guncelleme/uygula": post_guncelleme_uygula, "/api/guncelleme/geri-al": post_guncelleme_geri_al}
+
+
 def get_yedekler(_):
     """Dosyalar sayfasındaki yedek özeti: toplam ve her süre seçeneği için silinecek miktar."""
     return {**yedek.ozetler(_eski_klasorleri(), YEDEK_SURELERI), "saklama_gun": yedek.SAKLAMA_GUN}
@@ -798,8 +828,8 @@ def post_dosya_yukle(g):
 GET = {"/api/baslangic": get_baslangic, "/api/kaynaklar": get_kaynaklar, "/api/adlar": get_adlar, "/api/kadro-adlari": get_kadro_adlari,
        "/api/tablo": get_tablo, "/api/gorev": get_gorev, "/api/notlar": get_notlar, "/api/pano": get_pano, "/api/dosyalar": get_dosyalar,
        "/api/cikislar": get_cikislar, "/api/sgk": get_sgk, "/api/yedekler": get_yedekler,
-       "/api/kadro-gruplari": get_kadro_gruplari}
-POST = {"/api/ayarlar-dosyasi": post_ayarlar_dosyasi, "/api/rapor": post_rapor, "/api/tablo": post_tablo,
+       "/api/kadro-gruplari": get_kadro_gruplari, "/api/guncelleme": get_guncelleme}
+POST = {"/api/guncelleme/denetle": post_guncelleme_denetle, "/api/ayarlar-dosyasi": post_ayarlar_dosyasi, "/api/rapor": post_rapor, "/api/tablo": post_tablo,
         "/api/genel": post_genel, "/api/gorev": post_gorev, "/api/ac": post_ac, "/api/notlar": post_notlar,
         "/api/not-sil": post_not_sil, "/api/dosya-yukle": post_dosya_yukle, "/api/rapor-belgesi": post_rapor_belgesi,
         "/api/izin-hareket": post_izin_hareket, "/api/izin-hareket-sil": post_izin_hareket_sil,
@@ -876,6 +906,17 @@ class Isleyici(BaseHTTPRequestHandler):
             return self._yanit(400, {"hata": "Geçersiz istek"})
         if url.path == "/api/kapat":
             self._yanit(200, {})
+            return threading.Thread(target=self.server.shutdown, daemon=True).start()
+        if url.path in YENIDEN_BASLATAN:
+            with YAZMA_KILIDI:
+                try:
+                    sonuc = YENIDEN_BASLATAN[url.path](govde)
+                except Hata as h:
+                    return self._yanit(h.kod, h.govde)
+                except Exception as e:
+                    return self._yanit(500, {"hata": f"Beklenmeyen hata: {type(e).__name__}: {e}"})
+                self._yanit(200, sonuc)
+            guncelleme.yeniden_baslat(Durum.port)
             return threading.Thread(target=self.server.shutdown, daemon=True).start()
         if url.path in POST:
             # Kayıtlar sırayla işlenir: iki sekmeden aynı anda yapılan kayıtlarda biri diğerini ezmesin
